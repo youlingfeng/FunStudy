@@ -1,5 +1,7 @@
 import React from 'react';
+import { useGameStore } from '../store/useGameStore';
 import type { FighterAnimState, PetDef, SkinDef, WeaponDef } from '../types/game';
+import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { WeaponVisual } from './WeaponVisual';
 
 interface HeroAuraDisplayProps {
@@ -13,6 +15,7 @@ interface HeroAuraDisplayProps {
   petDashing?: boolean;
   showPet?: boolean;
   showWeapon?: boolean;
+  forceStyle?: 'modular' | 'portrait';
 }
 
 const MOTE_POSITIONS = [
@@ -24,11 +27,6 @@ const MOTE_POSITIONS = [
   { left: '44%', delay: '1.9s', size: 7 },
 ];
 
-/**
- * Renders a Xianxia hero with rich Tier 1..6 skin luminous VFX halos,
- * rising spirit motes, orbiting celestial orbs, optional hovering Spirit Weapon,
- * and optional floating Spirit Pet companion.
- */
 export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   skin,
   weapon = null,
@@ -40,7 +38,11 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   petDashing = false,
   showPet = false,
   showWeapon = false,
+  forceStyle,
 }) => {
+  const storeStyle = useGameStore((s) => s.avatarStyle);
+  const activeStyle = forceStyle ?? storeStyle ?? 'portrait';
+
   const tier = skin.vfxTier;
   const primary = skin.palette.primary;
   const secondary = skin.palette.secondary;
@@ -51,7 +53,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
 
   return (
     <div className="relative inline-flex items-end justify-center">
-      {/* Ground Spirit Circle (Tier 1+ subtle, Tier 2+ bright ring) */}
+      {/* Ground Spirit Circle */}
       <div
         className="absolute -bottom-2 w-40 md:w-52 h-11 rounded-full blur-md anim-pulse-aura pointer-events-none"
         style={{
@@ -70,7 +72,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
         />
       )}
 
-      {/* Tier 3+ (地品及以上): Radiant Vertical Aura Pillar + Rising Spirit Motes */}
+      {/* Tier 3+ Rising Spirit Motes & Vertical Glow */}
       {tier >= 3 && (
         <>
           <div
@@ -98,7 +100,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
         </>
       )}
 
-      {/* Tier 4+ (天品及以上): Rotating Celestial Halo + Orbiting Spirit Orbs */}
+      {/* Tier 4+ Rotating Celestial Halo & Orbiting Orbs */}
       {tier >= 4 && (
         <svg
           viewBox="0 0 240 240"
@@ -124,14 +126,12 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
               strokeWidth="1.5"
               strokeDasharray="5 10"
             />
-            {/* 4 Orbiting Glowing Spirit Orbs */}
             <circle cx="120" cy="26" r={tier >= 6 ? '5.5' : '4'} fill={secondary} />
             <circle cx="214" cy="120" r={tier >= 6 ? '5.5' : '4'} fill={primary} />
             <circle cx="120" cy="214" r={tier >= 6 ? '5.5' : '4'} fill={secondary} />
             <circle cx="26" cy="120" r={tier >= 6 ? '5.5' : '4'} fill={primary} />
           </g>
 
-          {/* Tier 5+ (仙品/神品): Counter-Rotating Star-Octagram Bagua Rune Ring */}
           {tier >= 5 && (
             <g className="origin-center anim-spin-reverse">
               <polygon
@@ -155,7 +155,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
         </svg>
       )}
 
-      {/* Tier 6 (神品): Radiant Golden Starburst Divine Sanctuary Glow */}
+      {/* Tier 6 Divine Golden Starburst */}
       {tier >= 6 && (
         <>
           <div
@@ -178,35 +178,57 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
         <div className="absolute -inset-3 rounded-full border-2 border-violet-300/80 bg-violet-500/12 shadow-[0_0_24px_rgba(167,139,250,0.45)] animate-pulse pointer-events-none" />
       )}
 
-      {/* Hero Sprite with Tier Rim Light */}
-      <img
-        src={skin.imageUrl}
-        alt={skin.name}
-        style={{
-          filter: [
-            skin.imageFilter || '',
-            `drop-shadow(0 12px 22px rgba(0,0,0,0.78))`,
-            tier >= 3 ? `drop-shadow(0 0 ${4 + tier * 2.5}px ${glow})` : '',
-            tier >= 6 ? `drop-shadow(0 0 22px rgba(253,224,71,0.85))` : '',
-          ]
-            .filter(Boolean)
-            .join(' '),
-        }}
-        className={`relative z-10 ${sizeClass} w-auto object-contain ${heroAnimClass}`}
-      />
-
-      {/* Floating Equipped Spirit Weapon Aura */}
-      {showWeapon && weapon && (
+      {/* ===== HERO RENDERER: MODULAR 2D PAPER-DOLL (Scheme 1) vs PORTRAIT ===== */}
+      {activeStyle === 'modular' ? (
         <div
-          className={`absolute z-20 top-4 md:top-6 pointer-events-none anim-weapon-float ${
-            side === 'left' ? '-right-6 sm:-right-8' : '-left-6 sm:-left-8 scale-x-[-1]'
-          }`}
+          className={`relative z-10 ${heroAnimClass}`}
+          style={{
+            filter: [
+              `drop-shadow(0 12px 18px rgba(0,0,0,0.75))`,
+              tier >= 3 ? `drop-shadow(0 0 ${5 + tier * 2.5}px ${glow})` : '',
+              tier >= 6 ? `drop-shadow(0 0 22px rgba(253,224,71,0.8))` : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          }}
         >
-          <WeaponVisual weapon={weapon} compact className="w-14 h-14 sm:w-16 sm:h-16" />
+          <ModularHeroAvatar
+            skin={skin}
+            weapon={weapon}
+            animState={animState}
+            className={`${sizeClass} w-auto`}
+          />
         </div>
+      ) : (
+        <>
+          <img
+            src={skin.imageUrl}
+            alt={skin.name}
+            style={{
+              filter: [
+                skin.imageFilter || '',
+                `drop-shadow(0 12px 22px rgba(0,0,0,0.78))`,
+                tier >= 3 ? `drop-shadow(0 0 ${4 + tier * 2.5}px ${glow})` : '',
+                tier >= 6 ? `drop-shadow(0 0 22px rgba(253,224,71,0.85))` : '',
+              ]
+                .filter(Boolean)
+                .join(' '),
+            }}
+            className={`relative z-10 ${sizeClass} w-auto object-contain ${heroAnimClass}`}
+          />
+          {showWeapon && weapon && (
+            <div
+              className={`absolute z-20 top-4 md:top-6 pointer-events-none anim-weapon-float ${
+                side === 'left' ? '-right-6 sm:-right-8' : '-left-6 sm:-left-8 scale-x-[-1]'
+              }`}
+            >
+              <WeaponVisual weapon={weapon} compact className="w-14 h-14 sm:w-16 sm:h-16" />
+            </div>
+          )}
+        </>
       )}
 
-      {/* Floating Spirit Pet Companion (Only when owned & equipped!) */}
+      {/* Floating Spirit Pet Companion */}
       {showPet && pet && (
         <div
           className={`absolute z-20 bottom-14 md:bottom-20 pointer-events-none ${

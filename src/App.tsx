@@ -1,31 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal';
 import { BattleArena } from './components/BattleArena';
+import { BreakthroughCelebration } from './components/BreakthroughCelebration';
 import { HomeLobby } from './components/HomeLobby';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { LocalPvpArena } from './components/LocalPvpArena';
 import { OnlinePvpArena } from './components/OnlinePvpArena';
+import { PvpResultModal } from './components/PvpResultModal';
 import { ResultModal } from './components/ResultModal';
 import { SkinWardrobe } from './components/SkinWardrobe';
 import { WrongWordTomb } from './components/WrongWordTomb';
+import { getCharacterById } from './data/characters';
+import { getSkinById } from './data/skins';
 import { useGameStore } from './store/useGameStore';
 import type { BattleMode, MatchSummary, VocabBookId } from './types/game';
 
-type Screen = 'home' | 'battle' | 'online_pk' | 'wardrobe' | 'wrong_words';
+type Screen = 'home' | 'battle' | 'local_pvp' | 'online_pk' | 'wardrobe' | 'wrong_words';
 
 export const App: React.FC = () => {
-  const { selectedBook, selectedArena } = useGameStore();
+  const {
+    selectedSubject,
+    selectedBook,
+    selectedMathGrade,
+    selectedArena,
+    pvpQuestionCount,
+    equippedCharacterId,
+    equippedSkins,
+  } = useGameStore();
   const [screen, setScreen] = useState<Screen>('home');
   const [activeBattleMode, setActiveBattleMode] = useState<BattleMode>('ai');
   const [activeBookId, setActiveBookId] = useState<VocabBookId>(selectedBook);
   const [battleKey, setBattleKey] = useState(0);
   const [matchSummary, setMatchSummary] = useState<MatchSummary | null>(null);
+  const [showBreakthrough, setShowBreakthrough] = useState(false);
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [urlInviteCode, setUrlInviteCode] = useState('');
   const [urlRoomCode, setUrlRoomCode] = useState('');
 
-  // Support direct invite links: /?invite=XXXXXX or /?room=XXXXXX
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const invite = params.get('invite');
@@ -43,9 +56,20 @@ export const App: React.FC = () => {
     setActiveBattleMode(mode);
     setActiveBookId(bookOverride ?? (mode === 'demon_trial' ? 'wrong_words' : selectedBook));
     setMatchSummary(null);
+    setShowBreakthrough(false);
     setBattleKey((k) => k + 1);
-    setScreen('battle');
+    setScreen(mode === 'local_pvp' ? 'local_pvp' : 'battle');
   };
+
+  const handleBattleFinish = (summary: MatchSummary) => {
+    setMatchSummary(summary);
+    if (summary.breakthroughInfo) {
+      setShowBreakthrough(true);
+    }
+  };
+
+  const activeHero = getCharacterById(equippedCharacterId);
+  const activeSkin = getSkinById(equippedSkins[activeHero.id] ?? activeHero.defaultSkinId);
 
   return (
     <>
@@ -77,13 +101,32 @@ export const App: React.FC = () => {
         <BattleArena
           key={battleKey}
           mode={activeBattleMode}
+          subjectId={activeBookId === 'wrong_words' ? 'english' : selectedSubject}
           bookId={activeBookId}
+          mathGradeId={selectedMathGrade}
           arenaId={selectedArena}
+          onExit={() => {
+            setMatchSummary(null);
+            setShowBreakthrough(false);
+            setScreen('home');
+          }}
+          onFinish={handleBattleFinish}
+        />
+      )}
+
+      {screen === 'local_pvp' && (
+        <LocalPvpArena
+          key={battleKey}
+          subjectId={selectedSubject}
+          bookId={selectedBook}
+          mathGradeId={selectedMathGrade}
+          arenaId={selectedArena}
+          questionCount={pvpQuestionCount}
           onExit={() => {
             setMatchSummary(null);
             setScreen('home');
           }}
-          onFinish={(summary) => setMatchSummary(summary)}
+          onFinish={handleBattleFinish}
         />
       )}
 
@@ -96,7 +139,7 @@ export const App: React.FC = () => {
             setUrlRoomCode('');
             setScreen('home');
           }}
-          onFinish={(summary) => setMatchSummary(summary)}
+          onFinish={handleBattleFinish}
         />
       )}
 
@@ -112,7 +155,29 @@ export const App: React.FC = () => {
 
       {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
 
-      {matchSummary && (
+      {/* Tribulation Breakthrough / Cultivation Surge Cinematic */}
+      {matchSummary?.breakthroughInfo && showBreakthrough && (
+        <BreakthroughCelebration
+          info={matchSummary.breakthroughInfo}
+          heroImageUrl={activeSkin.imageUrl}
+          onContinue={() => setShowBreakthrough(false)}
+        />
+      )}
+
+      {/* Local 2P Split Winner/Loser Celebration Modal */}
+      {matchSummary && matchSummary.localPvpDetails && (
+        <PvpResultModal
+          summary={matchSummary}
+          onRematch={() => launchBattle('local_pvp')}
+          onHome={() => {
+            setMatchSummary(null);
+            setScreen('home');
+          }}
+        />
+      )}
+
+      {/* Standard / Tribulation / Online Post-Match Modal */}
+      {matchSummary && !matchSummary.localPvpDetails && !showBreakthrough && (
         <ResultModal
           summary={matchSummary}
           onRematch={() => {

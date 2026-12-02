@@ -10,7 +10,10 @@ import { soundEngine } from '../engines/soundEngine';
 import type {
   ArenaId,
   AuthUser,
+  MathGradeId,
+  PvpQuestionCount,
   QuestionPreference,
+  SubjectId,
   VocabBookId,
   VocabWord,
   WrongWordRecord,
@@ -25,10 +28,13 @@ interface GameState {
   totalMatches: number;
   bestCombo: number;
 
+  selectedSubject: SubjectId;
   selectedBook: Exclude<VocabBookId, 'wrong_words'>;
+  selectedMathGrade: MathGradeId;
   selectedUnit: number;
   questionPreference: QuestionPreference;
   selectedArena: ArenaId;
+  avatarStyle: 'modular' | 'portrait';
   muted: boolean;
 
   ownedCharacters: string[];
@@ -43,6 +49,7 @@ interface GameState {
   equippedPetId: string | null;
 
   p2CharacterId: string;
+  pvpQuestionCount: PvpQuestionCount;
   wrongWords: Record<string, WrongWordRecord>;
   purchasePolicyV2?: boolean;
 
@@ -50,14 +57,18 @@ interface GameState {
   authUser: AuthUser | null;
 
   setPlayerName: (name: string) => void;
+  setSelectedSubject: (subject: SubjectId) => void;
   setSelectedBook: (book: Exclude<VocabBookId, 'wrong_words'>) => void;
+  setSelectedMathGrade: (grade: MathGradeId) => void;
   setSelectedUnit: (unit: number) => void;
   setQuestionPreference: (pref: QuestionPreference) => void;
   setSelectedArena: (arena: ArenaId) => void;
+  setAvatarStyle: (style: 'modular' | 'portrait') => void;
   toggleMute: () => void;
 
   equipCharacter: (charId: string) => void;
   setP2Character: (charId: string) => void;
+  setPvpQuestionCount: (count: PvpQuestionCount) => void;
   unlockCharacter: (charId: string) => boolean;
 
   equipSkin: (charId: string, skinId: string) => void;
@@ -69,7 +80,7 @@ interface GameState {
   equipPet: (petId: string | null) => void;
   unlockPet: (petId: string) => boolean;
 
-  recordWrongWord: (word: VocabWord) => void;
+  recordWrongWord: (word: VocabWord, wrongAnswer?: string) => void;
   recordDemonTrialCorrect: (wordId: string) => boolean;
   removeWrongWord: (wordId: string) => void;
 
@@ -118,10 +129,13 @@ export const useGameStore = create<GameState>()(
       totalMatches: 0,
       bestCombo: 0,
 
+      selectedSubject: 'english',
       selectedBook: 'primary',
+      selectedMathGrade: 'math_low',
       selectedUnit: 0,
       questionPreference: 'execute_spell',
       selectedArena: 'qingyun',
+      avatarStyle: 'portrait',
       muted: false,
 
       ownedCharacters: ['lin_qingfeng', 'su_hongxiu'],
@@ -136,6 +150,7 @@ export const useGameStore = create<GameState>()(
       equippedPetId: null,
 
       p2CharacterId: 'su_hongxiu',
+      pvpQuestionCount: 15,
       wrongWords: {},
       purchasePolicyV2: true,
 
@@ -146,10 +161,13 @@ export const useGameStore = create<GameState>()(
         set({ playerName: name.trim() || '青云剑修' });
         scheduleCloudSync(get);
       },
+      setSelectedSubject: (subject) => set({ selectedSubject: subject }),
       setSelectedBook: (book) => set({ selectedBook: book, selectedUnit: 0 }),
+      setSelectedMathGrade: (grade) => set({ selectedMathGrade: grade }),
       setSelectedUnit: (unit) => set({ selectedUnit: Math.max(0, unit) }),
       setQuestionPreference: (pref) => set({ questionPreference: pref }),
       setSelectedArena: (arena) => set({ selectedArena: arena }),
+      setAvatarStyle: (style) => set({ avatarStyle: style }),
       toggleMute: () =>
         set((s) => {
           const next = !s.muted;
@@ -165,6 +183,7 @@ export const useGameStore = create<GameState>()(
       },
 
       setP2Character: (charId) => set({ p2CharacterId: charId }),
+      setPvpQuestionCount: (count) => set({ pvpQuestionCount: count }),
 
       unlockCharacter: (charId) => {
         const state = get();
@@ -266,7 +285,7 @@ export const useGameStore = create<GameState>()(
         return true;
       },
 
-      recordWrongWord: (word) => {
+      recordWrongWord: (word, wrongAnswer) => {
         set((s) => {
           const existing = s.wrongWords[word.id];
           return {
@@ -277,6 +296,7 @@ export const useGameStore = create<GameState>()(
                 wrongCount: existing ? existing.wrongCount + 1 : 1,
                 streakCorrect: 0,
                 lastWrongAt: Date.now(),
+                lastWrongAnswer: wrongAnswer ?? existing?.lastWrongAnswer,
               },
             },
           };
@@ -442,7 +462,7 @@ export const useGameStore = create<GameState>()(
     }),
     {
       name: 'funstudy-xianxia-save-v1',
-      version: 3,
+      version: 4,
       migrate: (persisted: unknown, version: number) => {
         const state = (persisted || {}) as Partial<GameState>;
         if (version < 2) {
@@ -458,6 +478,9 @@ export const useGameStore = create<GameState>()(
         }
         if (version < 3) {
           state.spiritStones = Math.max(Number(state.spiritStones) || 0, 100000);
+        }
+        if (version < 4) {
+          state.avatarStyle = 'portrait';
         }
         return state as GameState;
       },

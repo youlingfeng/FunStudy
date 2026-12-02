@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Calculator,
   Cloud,
   Coins,
   Crown,
@@ -24,10 +25,11 @@ import { ARENAS, getRealmByIndex, isMajorBreakthroughStage, REALM_STAGES } from 
 import { getSkinById, RARITY_STYLE_MAP } from '../data/skins';
 import { VOCAB_BOOKS } from '../data/vocab';
 import { getWeaponById } from '../data/weapons';
+import { MATH_GRADES } from '../engines/mathQuestionEngine';
 import { soundEngine } from '../engines/soundEngine';
 import { loadVocabManifest } from '../engines/vocabLoader';
 import { useGameStore } from '../store/useGameStore';
-import type { BattleMode, QuestionPreference, VocabManifest } from '../types/game';
+import type { BattleMode, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 
 interface HomeLobbyProps {
@@ -56,8 +58,12 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     totalWins,
     totalMatches,
     bestCombo,
+    selectedSubject,
+    setSelectedSubject,
     selectedBook,
     setSelectedBook,
+    selectedMathGrade,
+    setSelectedMathGrade,
     selectedUnit,
     setSelectedUnit,
     questionPreference,
@@ -70,6 +76,8 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     equippedPetId,
     p2CharacterId,
     setP2Character,
+    pvpQuestionCount,
+    setPvpQuestionCount,
     wrongWords,
     authUser,
     muted,
@@ -131,11 +139,11 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   词剑问仙
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
-                  中小学 6282 词完整版
+                  英语 · 数学 双学科 PK
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                国风仙侠单词竞技 PK · 拼写斩杀 · 好友房间联机 · 云端仙籍
+                国风仙侠学习竞技 PK · 6282 词卷 + 小学 1~6 年级数学 · 好友联机
               </p>
             </div>
           </div>
@@ -348,13 +356,13 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   onClick={onOpenWardrobe}
                   className="text-cyan-200 hover:text-cyan-100 cursor-pointer"
                 >
-                  ⚔ 神兵：
+                  ⚔ 神兵法宝：
                   {weapon ? (
                     <strong>
                       {weapon.rarity}·{weapon.name}
                     </strong>
                   ) : (
-                    <span className="text-slate-400">未装备（点此购买）</span>
+                    <span className="text-slate-400">未装备（点此祭炼）</span>
                   )}
                 </button>
                 <button
@@ -377,16 +385,50 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
 
         {/* RIGHT COLUMN (7 cols) */}
         <section className="lg:col-span-7 flex flex-col gap-4">
-          {/* 1. Full K-12 GitHub Vocab Book + Unit + Spelling Mode */}
+          {/* 1. Subject & Scroll Selector (English + Primary Math) */}
           <div className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-slate-700/70 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-cyan-400" /> 第一步 · 选择英语词卷与题型
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
+                  {selectedSubject === 'math' ? (
+                    <Calculator className="w-5 h-5 text-amber-400" />
+                  ) : (
+                    <BookOpen className="w-5 h-5 text-cyan-400" />
+                  )}
+                  第一步 · 选择学科与题卷
+                </h2>
+                <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-900 border border-slate-700/80">
+                  <button
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSelectedSubject('english');
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      selectedSubject === 'english'
+                        ? 'bg-cyan-400 text-slate-950 shadow'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    英语单词
+                  </button>
+                  <button
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSelectedSubject('math');
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      selectedSubject === 'math'
+                        ? 'bg-amber-400 text-slate-950 shadow'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    小学数学
+                  </button>
+                </div>
+              </div>
 
               <div className="flex items-center gap-2">
-                {/* Unit Selector */}
-                {currentBookUnits > 0 && (
+                {selectedSubject === 'english' && currentBookUnits > 0 && (
                   <select
                     value={selectedUnit}
                     onChange={(e) => setSelectedUnit(Number(e.target.value))}
@@ -400,46 +442,91 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     ))}
                   </select>
                 )}
+                {selectedSubject === 'math' && (
+                  <span className="text-[11px] text-amber-300/90 font-medium">
+                    动态智能出题 · 无限题库
+                  </span>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {VOCAB_BOOKS.map((book) => {
-                const active = selectedBook === book.id;
-                const fullCount = manifest?.books?.[book.id]?.count ?? book.words.length;
-                return (
-                  <button
-                    key={book.id}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedBook(book.id);
-                    }}
-                    className={`relative rounded-xl border-2 p-3 text-left transition cursor-pointer ${
-                      active
-                        ? 'bg-slate-900/95 border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
-                        : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-gradient-to-r ${book.color} text-slate-950`}
-                      >
-                        {book.tag}
-                      </span>
-                      <span className="text-[11px] font-mono font-bold text-cyan-300">
-                        {fullCount} 词
-                      </span>
-                    </div>
-                    <div className="font-serif-sc font-bold text-sm text-white">{book.name}</div>
-                    <div className="text-[11px] text-amber-300/90 mt-1 font-medium">
-                      {book.difficulty}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {selectedSubject === 'english' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {VOCAB_BOOKS.map((book) => {
+                  const active = selectedBook === book.id;
+                  const fullCount = manifest?.books?.[book.id]?.count ?? book.words.length;
+                  return (
+                    <button
+                      key={book.id}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSelectedBook(book.id);
+                      }}
+                      className={`relative rounded-xl border-2 p-3 text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-slate-900/95 border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
+                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-gradient-to-r ${book.color} text-slate-950`}
+                        >
+                          {book.tag}
+                        </span>
+                        <span className="text-[11px] font-mono font-bold text-cyan-300">
+                          {fullCount} 词
+                        </span>
+                      </div>
+                      <div className="font-serif-sc font-bold text-sm text-white">{book.name}</div>
+                      <div className="text-[11px] text-amber-300/90 mt-1 font-medium">
+                        {book.difficulty}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {MATH_GRADES.map((grade) => {
+                  const active = selectedMathGrade === grade.id;
+                  return (
+                    <button
+                      key={grade.id}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setSelectedMathGrade(grade.id);
+                      }}
+                      className={`relative rounded-xl border-2 p-3 text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-slate-900/95 border-amber-400 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
+                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-gradient-to-r ${grade.color} text-slate-950`}
+                        >
+                          {grade.tag}
+                        </span>
+                        <span className="text-[11px] font-mono font-bold text-amber-300">
+                          速算卷
+                        </span>
+                      </div>
+                      <div className="font-serif-sc font-bold text-sm text-white">{grade.name}</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        {grade.topics}
+                      </div>
+                      <div className="text-[11px] text-amber-300/90 mt-1 font-medium">
+                        {grade.difficulty}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-            {/* Question Preference Selector (Spelling Execution!) */}
+            {/* Question Preference Selector */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
               <span className="text-xs text-slate-300 flex items-center gap-1.5 font-medium">
                 <Keyboard className="w-4 h-4 text-amber-300" /> 出题流派：
@@ -447,9 +534,15 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: 'execute_spell', label: '⚔ 拼写斩杀（推荐）' },
+                    {
+                      id: 'execute_spell',
+                      label: selectedSubject === 'math' ? '⚔ 心算斩杀（推荐）' : '⚔ 拼写斩杀（推荐）',
+                    },
                     { id: 'choice_only', label: '标准四选一' },
-                    { id: 'pure_spell', label: '纯拼写历练' },
+                    {
+                      id: 'pure_spell',
+                      label: selectedSubject === 'math' ? '纯心算输入' : '纯拼写历练',
+                    },
                   ] as Array<{ id: QuestionPreference; label: string }>
                 ).map((item) => (
                   <button
@@ -559,30 +652,43 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 <div className="mt-3 text-xs font-extrabold text-white">进入联机厅 →</div>
               </button>
 
-              {/* Local 2P Split PK */}
+              {/* Local 2P Split PK with Question Count Selector */}
               <div className="rounded-2xl p-3.5 bg-gradient-to-br from-purple-700/90 via-fuchsia-800/80 to-slate-900 border border-purple-400/40 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-1 mb-1">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-purple-100 text-[10px] font-bold">
-                      <Users className="w-3 h-3" /> 同屏双人
+                      <Users className="w-3 h-3" /> 极速同屏
                     </span>
-                    <select
-                      value={p2CharacterId}
-                      onChange={(e) => setP2Character(e.target.value)}
-                      className="text-[10px] rounded bg-slate-950/80 border border-white/20 px-1.5 py-0.5 text-purple-100 outline-none cursor-pointer"
-                    >
-                      {CHARACTERS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          2P:{c.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center gap-1">
+                      <select
+                        value={pvpQuestionCount}
+                        onChange={(e) => setPvpQuestionCount(Number(e.target.value) as PvpQuestionCount)}
+                        title="选择本局题量（自动分配血量）"
+                        className="text-[10px] rounded bg-slate-950/85 border border-amber-300/40 px-1.5 py-0.5 text-amber-200 font-bold outline-none cursor-pointer"
+                      >
+                        <option value={10}>10题(200血)</option>
+                        <option value={15}>15题(300血)</option>
+                        <option value={20}>20题(400血)</option>
+                        <option value={30}>30题(600血)</option>
+                      </select>
+                      <select
+                        value={p2CharacterId}
+                        onChange={(e) => setP2Character(e.target.value)}
+                        className="text-[10px] rounded bg-slate-950/80 border border-white/20 px-1.5 py-0.5 text-purple-100 outline-none cursor-pointer"
+                      >
+                        {CHARACTERS.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            2P:{c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   <div className="font-calligraphy text-2xl text-white tracking-wider">
                     同屏双雄论剑
                   </div>
                   <p className="text-[10px] text-purple-100/85 mt-1">
-                    1P(ASDF) vs 2P(JKL;) 单机同屏抢答对决。
+                    独立随机零等待 · 6连击爆2x大招！1P(ASDF) vs 2P(JKL;)
                   </p>
                 </div>
                 <button
@@ -592,7 +698,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   }}
                   className="mt-2.5 w-full py-1.5 rounded-xl bg-white/95 hover:bg-white text-purple-800 font-extrabold text-xs transition cursor-pointer"
                 >
-                  开启同屏 PK →
+                  开启 {pvpQuestionCount} 题极速 PK →
                 </button>
               </div>
             </div>
@@ -601,37 +707,41 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <div
               className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
                 readyTribulation
-                  ? 'bg-gradient-to-r from-purple-900/70 via-fuchsia-900/50 to-amber-900/50 border-amber-400/70'
-                  : 'bg-slate-900/70 border-slate-800'
+                  ? 'bg-gradient-to-r from-purple-900/75 via-fuchsia-900/55 to-amber-900/55 border-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
+                  : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
               }`}
             >
               <div className="flex items-center gap-2.5">
                 <Crown
                   className={`w-5 h-5 shrink-0 ${
-                    readyTribulation ? 'text-amber-300 animate-bounce' : 'text-slate-500'
+                    readyTribulation ? 'text-amber-300 animate-bounce' : 'text-purple-300'
                   }`}
                 />
                 <div>
                   <div className="font-serif-sc font-bold text-xs sm:text-sm text-white">
                     {readyTribulation
-                      ? `九霄天劫已至！击败心魔突破至【${getRealmByIndex(realmIndex + 1).fullName}】`
-                      : `境界晋升：${realm.fullName} → 后期圆满开启九霄渡劫`}
+                      ? `第 ${realm.majorIndex + 1} 重九霄天劫已至！胜出即突破至【${getRealmByIndex(realmIndex + 1).fullName}】`
+                      : `九霄雷劫 · 当前境界第 ${realm.majorIndex + 1} 重天雷（境界越高雷劫越壮观）`}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {readyTribulation
+                      ? '正式破境渡劫：成功后触发修为暴涨动效并获赠 +120 灵石'
+                      : '可提前挑战雷劫试炼淬体涨修为；后期圆满后触发正式破境飞升'}
                   </div>
                 </div>
               </div>
               <button
-                disabled={!readyTribulation}
                 onClick={() => {
-                  soundEngine.playUltimate();
+                  soundEngine.playThunder(realm.majorIndex + 1);
                   onStartBattle('tribulation');
                 }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer shadow-lg ${
                   readyTribulation
-                    ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110 cursor-pointer shadow-lg'
-                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110'
+                    : 'bg-gradient-to-r from-purple-500 to-indigo-500 text-white hover:brightness-110'
                 }`}
               >
-                {readyTribulation ? '⚡ 立即渡劫' : '修为未满'}
+                {readyTribulation ? '⚡ 立即渡劫破境' : '🌩 开启雷劫试炼'}
               </button>
             </div>
           </div>

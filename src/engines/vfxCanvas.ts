@@ -40,10 +40,12 @@ interface Shockwave {
 
 interface LightningBolt {
   points: Array<{ x: number; y: number }>;
+  branches?: Array<Array<{ x: number; y: number }>>;
   life: number;
   maxLife: number;
   color: string;
   glow: string;
+  widthScale?: number;
 }
 
 interface Projectile {
@@ -74,6 +76,14 @@ export class ArenaVfxEngine {
   private lastTime = 0;
   private running = false;
 
+  // Tribulation Lightning Storm state (level 0 = off, 1..9 = scales from 炼气 to 渡劫!)
+  private tribulationLevel = 0;
+  private stormTimer = 0;
+  private skyFlashAlpha = 0;
+  private skyFlashColor = '#c084fc';
+  private runeAngle = 0;
+  private onThunderSound?: (intensity: number) => void;
+
   constructor(
     canvas: HTMLCanvasElement,
     ambientColor: string,
@@ -91,6 +101,104 @@ export class ArenaVfxEngine {
   public setAmbient(color: string, shape: 'petal' | 'leaf' | 'spark') {
     this.ambientColor = color;
     this.ambientShape = shape;
+  }
+
+  /**
+   * Enables real celestial lightning tribulation storm scaled by cultivation realm (1..9).
+   * Higher realms unleash denser, multi-forked crimson/purple/golden heavenly lightning!
+   */
+  public setTribulationStorm(level: number, onThunderSound?: (intensity: number) => void) {
+    this.tribulationLevel = Math.max(0, Math.min(9, level));
+    this.onThunderSound = onThunderSound;
+    this.stormTimer = 0.6;
+  }
+
+  private getTribulationPalette(level: number): { primary: string; secondary: string; flash: string } {
+    if (level <= 1) return { primary: '#38bdf8', secondary: '#e0f2fe', flash: '#7dd3fc' }; // 青雷劫
+    if (level === 2) return { primary: '#a855f7', secondary: '#f3e8ff', flash: '#c084fc' }; // 紫霄雷劫
+    if (level === 3) return { primary: '#f59e0b', secondary: '#fef08a', flash: '#fbbf24' }; // 金丹天雷
+    if (level === 4) return { primary: '#ec4899', secondary: '#fde047', flash: '#f472b6' }; // 元婴赤霄劫
+    if (level <= 6) return { primary: '#ef4444', secondary: '#fde047', flash: '#fb7185' }; // 化神九霄劫
+    return { primary: '#fde047', secondary: '#ffffff', flash: '#fef08a' }; // 大乘/渡劫混沌灭世神雷
+  }
+
+  public triggerTribulationStrike(targetXRatio?: number) {
+    const w = this.canvas.width || 1100;
+    const h = this.canvas.height || 420;
+    const lvl = Math.max(1, this.tribulationLevel);
+    const pal = this.getTribulationPalette(lvl);
+    const boltCount = lvl >= 6 ? 3 : lvl >= 3 ? 2 : 1;
+
+    for (let i = 0; i < boltCount; i++) {
+      const tx =
+        targetXRatio !== undefined
+          ? w * targetXRatio + (Math.random() - 0.5) * 90
+          : w * (0.14 + Math.random() * 0.72);
+      const sx = tx + (Math.random() - 0.5) * 120;
+      const ty = h * (0.72 + Math.random() * 0.18);
+      this.spawnForkedLightning(sx, 0, tx, ty, pal.primary, pal.secondary, 1 + lvl * 0.16);
+      this.shockwaves.push({
+        x: tx,
+        y: ty,
+        radius: 10,
+        maxRadius: 65 + lvl * 18,
+        life: 0,
+        maxLife: 0.45,
+        color: pal.primary,
+      });
+      this.spawnBurst(tx, ty, pal.primary, pal.secondary, 10 + lvl * 3, 'spark');
+    }
+
+    this.skyFlashAlpha = Math.min(0.42, 0.14 + lvl * 0.03);
+    this.skyFlashColor = pal.flash;
+    this.onThunderSound?.(lvl);
+  }
+
+  private spawnForkedLightning(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    glow: string,
+    core: string,
+    widthScale = 1
+  ) {
+    const segments = 12;
+    const points: Array<{ x: number; y: number }> = [{ x: x1, y: y1 }];
+    const branches: Array<Array<{ x: number; y: number }>> = [];
+
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const jitter = (1 - Math.abs(t - 0.5) * 1.4) * 56;
+      const px = x1 + (x2 - x1) * t + (Math.random() - 0.5) * jitter;
+      const py = y1 + (y2 - y1) * t;
+      points.push({ x: px, y: py });
+
+      // Spawn realistic fork branches mid-air
+      if (i >= 3 && i <= 9 && Math.random() < 0.45) {
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const bPts = [{ x: px, y: py }];
+        let bx = px;
+        let by = py;
+        const bSteps = 3 + Math.floor(Math.random() * 3);
+        for (let s = 0; s < bSteps; s++) {
+          bx += dir * (14 + Math.random() * 24);
+          by += 18 + Math.random() * 26;
+          bPts.push({ x: bx, y: by });
+        }
+        branches.push(bPts);
+      }
+    }
+    points.push({ x: x2, y: y2 });
+    this.bolts.push({
+      points,
+      branches,
+      life: 0,
+      maxLife: 0.42,
+      color: core,
+      glow,
+      widthScale,
+    });
   }
 
   private seedAmbient() {
@@ -187,6 +295,152 @@ export class ArenaVfxEngine {
           });
         }, i * 55);
       }
+      return;
+    }
+
+    // ===== NEW MYTHIC ARTIFACT SIGNATURE VFX =====
+    if (weaponEffect === 'gourd_dart') {
+      // 玄品 紫金斩仙葫芦: Blazing white-gold Zhanxian flying dart piercing through target
+      this.projectiles.push({
+        x: sx,
+        y: sy - 18,
+        tx,
+        ty,
+        progress: 0,
+        speed: 5.8,
+        color: '#fef9c3',
+        secondary: '#a855f7',
+        vfxType: 'sword',
+        sizeScale: 1.32,
+        onHit: () => {
+          this.shockwaves.push({
+            x: tx,
+            y: ty,
+            radius: 10,
+            maxRadius: 125 * tierScale,
+            life: 0,
+            maxLife: 0.42,
+            color: '#c084fc',
+          });
+          this.spawnBurst(tx, ty, '#fef9c3', '#a855f7', 22, 'spark');
+          this.spawnImpact(tx, ty, { ...palette, primary: '#fde047', secondary: '#a855f7' }, (isCrit ? 1.5 : 1.15) * tierScale, skinVfxTier);
+        },
+      });
+      return;
+    }
+
+    if (weaponEffect === 'pagoda_seal') {
+      // 天品 玲珑黄金宝塔: Radiant golden pagoda descending from above with sacred Buddhist suppression rings
+      this.projectiles.push({
+        x: tx,
+        y: h * 0.06,
+        tx,
+        ty,
+        progress: 0,
+        speed: 4.0,
+        color: '#fbbf24',
+        secondary: '#fef9c3',
+        vfxType: 'thunder',
+        sizeScale: 1.45,
+        onHit: () => {
+          this.shockwaves.push({
+            x: tx,
+            y: ty + 14,
+            radius: 14,
+            maxRadius: 165 * tierScale,
+            life: 0,
+            maxLife: 0.52,
+            color: '#fbbf24',
+          });
+          this.shockwaves.push({
+            x: tx,
+            y: ty - 14,
+            radius: 10,
+            maxRadius: 118 * tierScale,
+            life: 0,
+            maxLife: 0.44,
+            color: '#fef08a',
+          });
+          this.spawnBurst(tx, ty, '#fde047', '#ffffff', 28, 'diamond');
+          this.spawnImpact(tx, ty, { ...palette, primary: '#fbbf24', secondary: '#fef9c3' }, (isCrit ? 1.6 : 1.3) * tierScale, Math.max(4, skinVfxTier));
+        },
+      });
+      return;
+    }
+
+    if (weaponEffect === 'heaven_seal') {
+      // 仙品 昆仑番天大印: Imperial jade-gold heaven seal crashing from the heavens
+      this.projectiles.push({
+        x: tx,
+        y: h * 0.04,
+        tx,
+        ty,
+        progress: 0,
+        speed: 4.5,
+        color: '#10b981',
+        secondary: '#fde047',
+        vfxType: 'chaos',
+        sizeScale: 1.6,
+        onHit: () => {
+          this.shockwaves.push({
+            x: tx,
+            y: ty + 18,
+            radius: 18,
+            maxRadius: 195 * tierScale,
+            life: 0,
+            maxLife: 0.52,
+            color: '#10b981',
+          });
+          this.shockwaves.push({
+            x: tx,
+            y: ty,
+            radius: 12,
+            maxRadius: 140 * tierScale,
+            life: 0,
+            maxLife: 0.45,
+            color: '#fde047',
+          });
+          this.spawnLightning(tx, 0, tx, ty + 40, { ...palette, primary: '#34d399', secondary: '#fef08a' });
+          this.spawnBurst(tx, ty, '#10b981', '#fde047', 34, 'diamond');
+          this.spawnImpact(tx, ty, { ...palette, primary: '#10b981', secondary: '#fde047' }, 1.65 * tierScale, Math.max(5, skinVfxTier));
+        },
+      });
+      return;
+    }
+
+    if (weaponEffect === 'chaos_bell') {
+      // 神品 东皇混沌太一钟: Triple expanding golden cosmic bell soundwaves + twin heavenly lightning pillars!
+      this.projectiles.push({
+        x: sx,
+        y: sy - 20,
+        tx,
+        ty: ty - 16,
+        progress: 0,
+        speed: 4.6,
+        color: '#fbbf24',
+        secondary: '#fef9c3',
+        vfxType: 'chaos',
+        sizeScale: 1.65,
+        onHit: () => {
+          this.spawnLightning(tx - 40, 0, tx - 14, ty + 62, { ...palette, primary: '#fde047', secondary: '#ffffff' });
+          this.spawnLightning(tx + 40, 0, tx + 14, ty + 62, { ...palette, primary: '#f59e0b', secondary: '#fef08a' });
+          [0, 120, 240].forEach((delay, idx) => {
+            setTimeout(() => {
+              this.shockwaves.push({
+                x: tx,
+                y: ty,
+                radius: 14,
+                maxRadius: (140 + idx * 45) * tierScale,
+                life: 0,
+                maxLife: 0.52,
+                color: idx === 1 ? '#ffffff' : '#fde047',
+              });
+            }, delay);
+          });
+          this.spawnBurst(tx, ty, '#fde047', '#ffffff', 42, 'spark');
+          this.spawnImpact(tx, ty, { ...palette, primary: '#fbbf24', secondary: '#ffffff' }, 1.85 * tierScale, 6);
+        },
+      });
       return;
     }
 
@@ -528,7 +782,23 @@ export class ArenaVfxEngine {
   }
 
   private update(dt: number) {
-    if (this.particles.length < 28 && Math.random() < dt * 8) {
+    // Periodic celestial lightning storm during Tribulation mode
+    if (this.tribulationLevel > 0) {
+      this.runeAngle += dt * (0.28 + this.tribulationLevel * 0.08);
+      if (this.skyFlashAlpha > 0) {
+        this.skyFlashAlpha = Math.max(0, this.skyFlashAlpha - dt * 1.35);
+      }
+      this.stormTimer -= dt;
+      if (this.stormTimer <= 0) {
+        this.triggerTribulationStrike();
+        // Higher realms = much more frequent & dramatic lightning!
+        const minGap = Math.max(0.9, 3.0 - this.tribulationLevel * 0.24);
+        const maxGap = Math.max(1.8, 4.6 - this.tribulationLevel * 0.3);
+        this.stormTimer = minGap + Math.random() * (maxGap - minGap);
+      }
+    }
+
+    if (this.particles.length < 28 + this.tribulationLevel * 5 && Math.random() < dt * (8 + this.tribulationLevel * 2)) {
       this.spawnAmbientParticle(false);
     }
 
@@ -604,6 +874,66 @@ export class ArenaVfxEngine {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
+    // === TRIBULATION STORM SKY OVERLAY & CELESTIAL RUNE VORTEX ===
+    if (this.tribulationLevel > 0) {
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      const pal = this.getTribulationPalette(this.tribulationLevel);
+
+      // Dark storm cloud gradient at top of sky
+      const cloudGrad = ctx.createLinearGradient(0, 0, 0, h * 0.42);
+      cloudGrad.addColorStop(0, `rgba(10, 6, 26, ${0.42 + this.tribulationLevel * 0.04})`);
+      cloudGrad.addColorStop(1, 'rgba(10, 6, 26, 0)');
+      ctx.fillStyle = cloudGrad;
+      ctx.fillRect(0, 0, w, h * 0.42);
+
+      // Rotating Heavenly Tribulation Formation Ring in the upper sky (tier 2+)
+      if (this.tribulationLevel >= 2) {
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.14);
+        ctx.scale(1.8, 0.42);
+        ctx.rotate(this.runeAngle);
+        const r = 75 + this.tribulationLevel * 12;
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = Math.min(0.65, 0.25 + this.tribulationLevel * 0.05);
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = pal.primary;
+        ctx.shadowBlur = 22;
+        ctx.setLineDash([16, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Octagram rune points inside storm eye
+        if (this.tribulationLevel >= 4) {
+          ctx.strokeStyle = pal.secondary;
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            const nextA = ((i + 3) * Math.PI) / 4;
+            ctx.moveTo(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72);
+            ctx.lineTo(Math.cos(nextA) * r * 0.72, Math.sin(nextA) * r * 0.72);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Full-screen lightning flash illumination
+      if (this.skyFlashAlpha > 0.01) {
+        ctx.save();
+        ctx.fillStyle = this.skyFlashColor;
+        ctx.globalAlpha = this.skyFlashAlpha;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+    }
+
     for (const sw of this.shockwaves) {
       const alpha = Math.max(0, 1 - sw.life / sw.maxLife);
       ctx.save();
@@ -662,6 +992,7 @@ export class ArenaVfxEngine {
 
     for (const b of this.bolts) {
       const alpha = Math.max(0, 1 - b.life / b.maxLife);
+      const ws = b.widthScale ?? 1;
       ctx.save();
       ctx.beginPath();
       b.points.forEach((pt, idx) => {
@@ -669,16 +1000,36 @@ export class ArenaVfxEngine {
         else ctx.lineTo(pt.x, pt.y);
       });
       ctx.strokeStyle = b.glow;
-      ctx.lineWidth = 9 * alpha;
-      ctx.globalAlpha = alpha * 0.7;
+      ctx.lineWidth = 9 * ws * alpha;
+      ctx.globalAlpha = alpha * 0.75;
       ctx.shadowColor = b.glow;
-      ctx.shadowBlur = 28;
+      ctx.shadowBlur = 30;
       ctx.stroke();
 
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3 * alpha;
+      ctx.lineWidth = 3 * ws * alpha;
       ctx.globalAlpha = alpha;
       ctx.stroke();
+
+      // Render realistic lightning forks/branches
+      if (b.branches) {
+        for (const br of b.branches) {
+          ctx.beginPath();
+          br.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(pt.x, pt.y);
+            else ctx.lineTo(pt.x, pt.y);
+          });
+          ctx.strokeStyle = b.glow;
+          ctx.lineWidth = 4 * ws * alpha;
+          ctx.globalAlpha = alpha * 0.65;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4 * ws * alpha;
+          ctx.globalAlpha = alpha * 0.85;
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 

@@ -11,7 +11,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { ARENAS } from '../data/realms';
+import { ARENAS, getRealmByIndex } from '../data/realms';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import {
   applyDamageWithShield,
@@ -24,6 +24,10 @@ import {
   type PlayerAnswer,
   type StrikeAction,
 } from '../engines/battleEngine';
+import {
+  createPrimaryMathQuestionProvider,
+  MATH_GRADES,
+} from '../engines/mathQuestionEngine';
 import {
   createEnglishQuestionProvider,
   type SubjectQuestionProvider,
@@ -39,13 +43,18 @@ import type {
   FighterAnimState,
   FloatingTextItem,
   MatchSummary,
+  MathGradeId,
+  SubjectId,
   VocabBookId,
   VocabWord,
+  WrongQuestionReview,
 } from '../types/game';
 
 interface BattleArenaProps {
   mode: BattleMode;
+  subjectId: SubjectId;
   bookId: VocabBookId;
+  mathGradeId: MathGradeId;
   arenaId: ArenaId;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
@@ -59,7 +68,9 @@ const P2_KEYS = ['j', 'k', 'l', ';'];
 
 export const BattleArena: React.FC<BattleArenaProps> = ({
   mode,
+  subjectId,
   bookId,
+  mathGradeId,
   arenaId,
   onExit,
   onFinish,
@@ -168,9 +179,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [bannerText, setBannerText] = useState<string>('正在展开词卷...');
   const [exorcisedNotice, setExorcisedNotice] = useState<string | null>(null);
 
-  // Spelling Execution state
+  // Spelling / Math Numeric Execution state
   const [spellTyped, setSpellTyped] = useState<string[]>([]);
   const [usedTileIndices, setUsedTileIndices] = useState<number[]>([]);
+  const [mathInput, setMathInput] = useState<string>('');
 
   // Visual states
   const [p1Anim, setP1Anim] = useState<FighterAnimState>('idle');
@@ -200,6 +212,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     p1MaxCombo: 0,
     p1FastestMs: null as number | null,
     wrongWordsThisMatch: [] as VocabWord[],
+    wrongReviewsThisMatch: [] as WrongQuestionReview[],
   });
 
   // Canvas VFX setup
@@ -219,6 +232,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     window.addEventListener('resize', resize);
 
     const engine = new ArenaVfxEngine(canvas, arena.particleColor, arena.particleShape);
+    if (mode === 'tribulation') {
+      const stormLvl = Math.min(9, p1Profile.realm.majorIndex + 1);
+      engine.setTribulationStorm(stormLvl, (lvl) => soundEngine.playThunder(lvl));
+    }
     engine.start();
     vfxRef.current = engine;
 
@@ -227,7 +244,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       engine.stop();
       vfxRef.current = null;
     };
-  }, [arena]);
+  }, [arena, mode, p1Profile.realm.majorIndex]);
 
   useEffect(() => {
     return () => {
@@ -236,13 +253,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     };
   }, []);
 
-  // Load full vocab JSON asynchronously on mount
+  // Load vocab JSON or initialize Primary Math provider on mount
   useEffect(() => {
     let cancelled = false;
-    async function initVocab() {
+    async function initQuestionSource() {
+      if (subjectId === 'math' && bookId !== 'wrong_words') {
+        providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
+        setLoadedWordCount(0);
+        setVocabReady(true);
+        return;
+      }
       let pool: VocabWord[];
       if (bookId === 'wrong_words') {
-        pool = Object.values(wrongWords).map((r) => r.word);
+        // Filter out math records when doing English vocab demon trial (or keep English ones)
+        const allWrong = Object.values(wrongWords).map((r) => r.word);
+        const englishWrong = allWrong.filter((w) => !w.id.startsWith('math_'));
+        pool = englishWrong.length > 0 ? englishWrong : allWrong;
       } else {
         pool = await loadVocabBook(bookId, selectedUnit);
       }
@@ -251,11 +277,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       setLoadedWordCount(pool.length);
       setVocabReady(true);
     }
-    initVocab();
+    initQuestionSource();
     return () => {
       cancelled = true;
     };
-  }, [bookId, selectedUnit, wrongWords]);
+  }, [bookId, mathGradeId, selectedUnit, subjectId, wrongWords]);
 
   const pushFloatingText = useCallback(
     (side: 'left' | 'right', text: string, tone: FloatingTextItem['tone'], subText?: string) => {
@@ -294,11 +320,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }
       }
 
+      const isMathSubject = provider.subjectId === 'math';
+      const executeMode = isMathSubject ? 'math_execute' : 'spell_execute';
       const q = provider.generateQuestion(
         usedWordIdsRef.current,
-        shouldSpell ? 'spell_execute' : undefined
+        shouldSpell ? executeMode : undefined
       );
-      const durMs = (q.mode === 'spell_execute' ? SPELL_ROUND_SECONDS : CHOICE_ROUND_SECONDS) * 1000;
+      const isExecute = q.mode === 'spell_execute' || q.mode === 'math_execute';
+      const durMs = (isExecute ? SPELL_ROUND_SECONDS : CHOICE_ROUND_SECONDS) * 1000;
 
       setRoundNum(nextRoundNumber);
       setQuestion(q);
@@ -309,28 +338,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       setP2Ans(null);
       setSpellTyped([]);
       setUsedTileIndices([]);
+      setMathInput('');
       p1AnsRef.current = null;
       p2AnsRef.current = null;
       resolvedRoundRef.current = false;
       roundStartRef.current = Date.now();
 
       setBannerText(
-        q.mode === 'spell_execute'
-          ? '⚔ 剑诀拼写斩杀！拼出完整单词触发 1.55x 破防暴击！'
-          : q.mode === 'listen_to_zh'
-            ? '听音辨词 · 速断真意！'
-            : mode === 'local_pvp'
-              ? '双雄同题抢攻 · 先手暴击！'
-              : '凝神听剑 · 速答破招！'
+        q.mode === 'math_execute'
+          ? '⚔ 算诀心算斩杀！输入准确得数触发 1.55x 破防暴击！'
+          : q.mode === 'spell_execute'
+            ? '⚔ 剑诀拼写斩杀！拼出完整单词触发 1.55x 破防暴击！'
+            : q.mode === 'math_choice'
+              ? mode === 'local_pvp'
+                ? '双雄同题速算 · 先手暴击！'
+                : '凝神速算 · 一剑破题！'
+              : q.mode === 'listen_to_zh'
+                ? '听音辨词 · 速断真意！'
+                : mode === 'local_pvp'
+                  ? '双雄同题抢攻 · 先手暴击！'
+                  : '凝神听剑 · 速答破招！'
       );
 
-      if (q.speakText && (q.mode === 'en_to_zh' || q.mode === 'listen_to_zh' || q.mode === 'spell_execute')) {
+      if (
+        q.speakText &&
+        (q.mode === 'en_to_zh' || q.mode === 'listen_to_zh' || q.mode === 'spell_execute')
+      ) {
         soundEngine.speakWord(q.speakText);
       }
 
       if (aiTimeoutRef.current) window.clearTimeout(aiTimeoutRef.current);
       if (p2Profile.isAi) {
-        const aiPick = rollAiAnswer(p2Profile, q.correctIndex, q.mode === 'spell_execute');
+        const aiPick = rollAiAnswer(p2Profile, q.correctIndex, isExecute);
         aiTimeoutRef.current = window.setTimeout(() => {
           if (resolvedRoundRef.current || p2AnsRef.current) return;
           const answer: PlayerAnswer = {
@@ -377,10 +416,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }
       } else {
         statsRef.current.p1Wrong += 1;
+        const isTimeout = ans1.optionIndex === null && !ans1.rawAnswer;
+        const userAnswerText = isTimeout
+          ? '超时未作答'
+          : (ans1.rawAnswer ??
+            (ans1.optionIndex !== null && ans1.optionIndex >= 0
+              ? (q.options[ans1.optionIndex] ?? '未作答')
+              : '未作答'));
+        const correctAnswerText =
+          q.mode === 'spell_execute' || q.mode === 'math_execute'
+            ? (q.spellAnswer ?? q.sourceWord.word)
+            : (q.options[q.correctIndex] ?? q.sourceWord.meaning);
+        const promptText =
+          q.mode === 'listen_to_zh' ? `🎧 ${q.sourceWord.word}` : q.prompt;
+
+        statsRef.current.wrongReviewsThisMatch.push({
+          id: `r${roundNum}_${q.id}`,
+          word: q.sourceWord,
+          prompt: promptText,
+          subPrompt: q.subPrompt,
+          userAnswer: userAnswerText,
+          correctAnswer: correctAnswerText,
+          isTimeout,
+          explanation: q.explanation,
+        });
         if (!statsRef.current.wrongWordsThisMatch.some((w) => w.id === q.sourceWord.id)) {
           statsRef.current.wrongWordsThisMatch.push(q.sourceWord);
         }
-        recordWrongWord(q.sourceWord);
+        recordWrongWord(q.sourceWord, userAnswerText);
+        if (mode === 'tribulation') {
+          vfxRef.current?.triggerTribulationStrike(0.24);
+          triggerShake();
+        }
       }
 
       const resolution = resolveSimultaneousRound({
@@ -423,14 +490,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }
 
         const isWin = winner === 'p1';
+        const beforeRealm = getRealmByIndex(useGameStore.getState().realmIndex);
         const baseExp =
           mode === 'local_pvp'
             ? 35
             : isWin
-              ? 65 + statsRef.current.p1Correct * 6
+              ? mode === 'tribulation'
+                ? 110 + statsRef.current.p1Correct * 8
+                : 65 + statsRef.current.p1Correct * 6
               : 25 + statsRef.current.p1Correct * 3;
         const baseStones =
-          mode === 'local_pvp' ? 30 : isWin ? 55 + statsRef.current.p1MaxCombo * 5 : 20;
+          mode === 'local_pvp'
+            ? 30
+            : isWin
+              ? mode === 'tribulation'
+                ? 90 + statsRef.current.p1MaxCombo * 6
+                : 55 + statsRef.current.p1MaxCombo * 5
+              : 20;
         const rewardRes =
           mode === 'local_pvp'
             ? { brokeThroughTo: undefined }
@@ -441,6 +517,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 maxCombo: statsRef.current.p1MaxCombo,
                 isTribulation: mode === 'tribulation',
               });
+
+        const afterRealm = getRealmByIndex(useGameStore.getState().realmIndex);
+        const breakthroughInfo =
+          mode === 'tribulation' && isWin
+            ? {
+                oldRealmName: beforeRealm.fullName,
+                newRealmName: afterRealm.fullName,
+                oldRealmGradient: beforeRealm.badgeGradient,
+                newRealmGradient: afterRealm.badgeGradient,
+                oldMaxHp: Math.round(beforeRealm.maxHp * p1Profile.character.hpBonus),
+                newMaxHp: Math.round(afterRealm.maxHp * p1Profile.character.hpBonus),
+                oldAttack: Math.round(beforeRealm.baseAttack * p1Profile.character.atkBonus),
+                newAttack: Math.round(afterRealm.baseAttack * p1Profile.character.atkBonus),
+                bonusStones: rewardRes.brokeThroughTo ? baseStones + 120 : baseStones,
+                expGained: baseExp,
+                unlockNote: afterRealm.unlockNote,
+              }
+            : undefined;
 
         const endT = window.setTimeout(() => {
           onFinish({
@@ -454,7 +548,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             expGained: baseExp,
             stonesGained: rewardRes.brokeThroughTo ? baseStones + 120 : baseStones,
             brokeThroughTo: rewardRes.brokeThroughTo,
+            breakthroughInfo,
             wrongWordsThisMatch: statsRef.current.wrongWordsThisMatch,
+            wrongReviewsThisMatch: statsRef.current.wrongReviewsThisMatch,
             opponentName: p2Profile.displayName,
             opponentRealm: p2Profile.realm.fullName,
           });
@@ -479,10 +575,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             side: action.attacker,
             skillName: action.isUltimate
               ? atkProfile.character.ultimate.name
-              : '剑诀·拼写斩杀',
+              : q.mode === 'math_execute'
+                ? '算诀·心算斩杀'
+                : '剑诀·拼写斩杀',
             subtitle: action.isUltimate
               ? atkProfile.character.ultimate.subtitle
-              : `词意贯通 · 伤害 1.55x`,
+              : q.mode === 'math_execute'
+                ? '神算破阵 · 伤害 1.55x'
+                : '词意贯通 · 伤害 1.55x',
             heroImage: atkProfile.skin.imageUrl,
             color: action.isSpellExecute ? '#f43f5e' : atkProfile.skin.palette.primary,
           });
@@ -567,7 +667,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               action.isUltimate
                 ? `绝学·${action.skillName}`
                 : action.isSpellExecute
-                  ? '⚔ 拼写斩杀!'
+                  ? q.mode === 'math_execute'
+                    ? '⚔ 心算斩杀!'
+                    : '⚔ 拼写斩杀!'
                   : action.isCrit
                     ? `${atkProfile.weapon?.effectName ?? '灵气剑诀'}·暴击!`
                     : action.isCounter
@@ -710,7 +812,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       if (phase !== 'answering' || !question || p1AnsRef.current) return;
       const elapsedMs = Date.now() - roundStartRef.current;
       const isCorrect = optionIndex === question.correctIndex;
-      const ans: PlayerAnswer = { optionIndex, elapsedMs, isCorrect };
+      const ans: PlayerAnswer = {
+        optionIndex,
+        elapsedMs,
+        isCorrect,
+        rawAnswer: question.options[optionIndex],
+      };
       p1AnsRef.current = ans;
       setP1Ans(ans);
       if (mode === 'local_pvp') {
@@ -757,6 +864,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         elapsedMs,
         isCorrect,
         isSpellExecute: isCorrect,
+        rawAnswer: assembled,
       };
       p1AnsRef.current = ans;
       setP1Ans(ans);
@@ -800,12 +908,69 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setUsedTileIndices([]);
   }, [phase]);
 
+  const submitMathExecute = useCallback(
+    (rawVal: string) => {
+      if (
+        phase !== 'answering' ||
+        !question ||
+        question.mode !== 'math_execute' ||
+        !question.spellAnswer ||
+        p1AnsRef.current
+      ) {
+        return;
+      }
+      const trimmed = rawVal.trim();
+      if (!trimmed) return;
+      const expectedNum = Number(question.spellAnswer);
+      const userNum = Number(trimmed);
+      const isCorrect =
+        !Number.isNaN(userNum) &&
+        !Number.isNaN(expectedNum) &&
+        Math.abs(userNum - expectedNum) < 0.0001;
+
+      const elapsedMs = Date.now() - roundStartRef.current;
+      const ans: PlayerAnswer = {
+        optionIndex: isCorrect ? 0 : -1,
+        elapsedMs,
+        isCorrect,
+        isSpellExecute: isCorrect,
+        rawAnswer: trimmed,
+      };
+      p1AnsRef.current = ans;
+      setP1Ans(ans);
+      if (isCorrect) {
+        soundEngine.playCorrect(true);
+      } else {
+        soundEngine.playWrong();
+      }
+    },
+    [phase, question]
+  );
+
+  const pushMathChar = useCallback(
+    (ch: string) => {
+      if (phase !== 'answering' || p1AnsRef.current) return;
+      soundEngine.playClick();
+      setMathInput((prev) => {
+        if (prev.length >= 10) return prev;
+        if (ch === '.' && prev.includes('.')) return prev;
+        return prev + ch;
+      });
+    },
+    [phase]
+  );
+
   const handleP2Pick = useCallback(
     (optionIndex: number) => {
       if (mode !== 'local_pvp' || phase !== 'answering' || !question || p2AnsRef.current) return;
       const elapsedMs = Date.now() - roundStartRef.current;
       const isCorrect = optionIndex === question.correctIndex;
-      const ans: PlayerAnswer = { optionIndex, elapsedMs, isCorrect };
+      const ans: PlayerAnswer = {
+        optionIndex,
+        elapsedMs,
+        isCorrect,
+        rawAnswer: question.options[optionIndex],
+      };
       p2AnsRef.current = ans;
       setP2Ans(ans);
       soundEngine.playClick();
@@ -817,6 +982,26 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (phase !== 'answering' || !question) return;
+
+      // Math numeric execution keyboard handling
+      if (question.mode === 'math_execute') {
+        if (e.key === 'Backspace') {
+          e.preventDefault();
+          setMathInput((prev) => prev.slice(0, -1));
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitMathExecute(mathInput);
+          return;
+        }
+        if (/^[0-9.]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          pushMathChar(e.key);
+          return;
+        }
+        return;
+      }
 
       // Spelling mode keyboard handling
       if (question.mode === 'spell_execute') {
@@ -861,12 +1046,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   }, [
     handleP1Pick,
     handleP2Pick,
+    mathInput,
     mode,
     phase,
     popSpellChar,
+    pushMathChar,
     pushSpellChar,
     question,
     spellTyped,
+    submitMathExecute,
     submitSpelling,
   ]);
 
@@ -1064,12 +1252,39 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 backdrop-blur-md border border-white/10 text-xs text-slate-200">
           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
           <span className="font-serif-sc font-bold">{arena.name}</span>
-          {loadedWordCount > 0 && (
-            <span className="text-[11px] text-cyan-300 hidden xl:inline">
-              · {selectedUnit > 0 ? `第${selectedUnit}单元` : '全词卷'} ({loadedWordCount}词)
+          {subjectId === 'math' && bookId !== 'wrong_words' ? (
+            <span className="text-[11px] text-amber-300 hidden xl:inline">
+              · {MATH_GRADES.find((g) => g.id === mathGradeId)?.name ?? '小学数学'}
             </span>
+          ) : (
+            loadedWordCount > 0 && (
+              <span className="text-[11px] text-cyan-300 hidden xl:inline">
+                · {selectedUnit > 0 ? `第${selectedUnit}单元` : '全词卷'} ({loadedWordCount}词)
+              </span>
+            )
           )}
         </div>
+
+        {/* Tribulation Storm Intensity Badge */}
+        {mode === 'tribulation' && (
+          <div className="absolute top-3 right-4 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-950/85 border border-amber-400/70 text-xs font-extrabold text-amber-200 shadow-[0_0_20px_rgba(192,132,252,0.5)] animate-pulse">
+            <Zap className="w-3.5 h-3.5 text-amber-300" />
+            <span>
+              第 {p1Profile.realm.majorIndex + 1} 重天劫 ·{' '}
+              {[
+                '青雷劫',
+                '紫霄雷劫',
+                '金丹天雷劫',
+                '元婴赤霄劫',
+                '化神九霄劫',
+                '炼虚天罚劫',
+                '合体神雷劫',
+                '大乘灭世劫',
+                '混沌飞升神劫',
+              ][p1Profile.realm.majorIndex] ?? '九霄雷劫'}
+            </span>
+          </div>
+        )}
 
         {exorcisedNotice && (
           <div className="absolute top-3 right-4 z-30 px-3.5 py-1.5 rounded-full bg-emerald-500/90 text-slate-950 font-bold text-xs shadow-lg animate-bounce">
@@ -1089,7 +1304,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="relative z-20 flex flex-col items-center pt-4 md:pt-5 px-4">
               <div
                 className={`w-full max-w-xl rounded-2xl backdrop-blur-md px-5 py-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)] text-center border ${
-                  question.mode === 'spell_execute'
+                  question.mode === 'spell_execute' || question.mode === 'math_execute'
                     ? 'bg-gradient-to-b from-rose-950/90 via-slate-950/90 to-slate-950/90 border-amber-400/75 shadow-[0_0_32px_rgba(244,63,94,0.35)]'
                     : 'bg-slate-950/78 border-amber-300/35'
                 }`}
@@ -1097,24 +1312,34 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <div className="flex items-center justify-center gap-2 mb-1">
                   <span
                     className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
-                      question.mode === 'spell_execute'
+                      question.mode === 'spell_execute' || question.mode === 'math_execute'
                         ? 'bg-gradient-to-r from-rose-500/30 to-amber-500/30 border-amber-300/70 text-amber-200 animate-pulse'
-                        : 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
+                        : question.subjectId === 'math'
+                          ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                          : 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
                     }`}
                   >
-                    {question.mode === 'spell_execute'
-                      ? '⚔ 剑诀拼写斩杀 · 1.55x'
-                      : question.mode === 'en_to_zh'
-                        ? '英译汉'
-                        : question.mode === 'zh_to_en'
-                          ? '汉译英'
-                          : '听音辨词'}
+                    {question.mode === 'math_execute'
+                      ? '⚔ 算诀心算斩杀 · 1.55x'
+                      : question.mode === 'math_choice'
+                        ? '小学数学速算'
+                        : question.mode === 'spell_execute'
+                          ? '⚔ 剑诀拼写斩杀 · 1.55x'
+                          : question.mode === 'en_to_zh'
+                            ? '英译汉'
+                            : question.mode === 'zh_to_en'
+                              ? '汉译英'
+                              : '听音辨词'}
                   </span>
                   <span className="text-xs text-amber-200/90 font-medium">{bannerText}</span>
                 </div>
 
                 <div className="flex items-center justify-center gap-3">
-                  <h2 className="text-2xl md:text-4xl font-extrabold tracking-wide text-white drop-shadow-[0_2px_10px_rgba(56,189,248,0.45)]">
+                  <h2
+                    className={`font-extrabold tracking-wide text-white drop-shadow-[0_2px_10px_rgba(56,189,248,0.45)] ${
+                      question.prompt.length > 16 ? 'text-xl md:text-2xl' : 'text-2xl md:text-4xl'
+                    }`}
+                  >
                     {question.prompt}
                   </h2>
                   {question.speakText && (
@@ -1136,9 +1361,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
                 {phase === 'resolving' && (
                   <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-bold">
-                    <span>正解：{question.sourceWord.word}</span>
-                    <span className="text-slate-300">{question.sourceWord.phonetic}</span>
-                    <span>{question.sourceWord.meaning}</span>
+                    {question.subjectId === 'math' ? (
+                      <span>正解：{question.explanation ?? question.sourceWord.meaning}</span>
+                    ) : (
+                      <>
+                        <span>正解：{question.sourceWord.word}</span>
+                        <span className="text-slate-300">{question.sourceWord.phonetic}</span>
+                        <span>{question.sourceWord.meaning}</span>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -1264,6 +1495,70 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       {/* ===== BOTTOM INTERACTIVE ANSWER DECK ===== */}
       <section className="relative z-30 w-full max-w-6xl mx-auto px-3 md:px-6 pb-4 pt-2">
+        {/* MATH NUMERIC EXECUTION DECK */}
+        {question && question.mode === 'math_execute' && (
+          <div className="rounded-2xl bg-slate-900/92 border-2 border-amber-400/55 p-4 shadow-[0_0_30px_rgba(244,63,94,0.2)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-amber-300 font-bold flex items-center gap-1.5">
+                <Swords className="w-4 h-4" />
+                直接键盘输入数字后按 Enter，或点击下方仙侠数字算盘出剑斩杀！
+              </span>
+              <span className="text-slate-400">
+                {p2Ans ? '⚡ 对手已锁定答案，速算！' : '对手凝神心算中...'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <div
+                className={`min-w-[180px] h-14 px-5 rounded-xl border-2 flex items-center justify-center text-3xl font-mono font-black tracking-wider ${
+                  phase === 'resolving' || p1Ans
+                    ? p1Ans?.isCorrect
+                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                      : 'bg-rose-500/25 border-rose-400 text-rose-100'
+                    : 'bg-slate-950 border-cyan-400/80 text-cyan-200'
+                }`}
+              >
+                {mathInput || <span className="text-slate-600 text-lg">输入得数</span>}
+              </div>
+
+              <button
+                disabled={phase !== 'answering' || p1Ans !== null || !mathInput}
+                onClick={() => submitMathExecute(mathInput)}
+                className="h-14 px-6 rounded-xl bg-gradient-to-r from-amber-400 to-rose-500 hover:brightness-110 text-slate-950 font-extrabold text-sm flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-lg"
+              >
+                <Send className="w-4 h-4" /> 斩杀出剑 (Enter)
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '.'].map((k) => (
+                <button
+                  key={k}
+                  disabled={phase !== 'answering' || p1Ans !== null}
+                  onClick={() => pushMathChar(k)}
+                  className="w-11 h-11 rounded-lg bg-slate-800 hover:bg-cyan-500/30 border border-slate-600 hover:border-cyan-300 text-white font-mono font-extrabold text-lg transition cursor-pointer disabled:opacity-40"
+                >
+                  {k}
+                </button>
+              ))}
+              <button
+                disabled={phase !== 'answering' || p1Ans !== null || !mathInput}
+                onClick={() => setMathInput((prev) => prev.slice(0, -1))}
+                className="px-3.5 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              >
+                <Delete className="w-3.5 h-3.5" /> 退格
+              </button>
+              <button
+                disabled={phase !== 'answering' || p1Ans !== null || !mathInput}
+                onClick={() => setMathInput('')}
+                className="px-3.5 h-11 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> 清空
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* SPELLING EXECUTION DECK */}
         {question && question.mode === 'spell_execute' && question.spellAnswer && (
           <div className="rounded-2xl bg-slate-900/92 border-2 border-amber-400/50 p-4 shadow-[0_0_30px_rgba(244,63,94,0.2)] space-y-3">
@@ -1360,7 +1655,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         )}
 
         {/* STANDARD 4-CHOICE DECK */}
-        {question && question.mode !== 'spell_execute' && mode !== 'local_pvp' && (
+        {question &&
+          question.mode !== 'spell_execute' &&
+          question.mode !== 'math_execute' &&
+          mode !== 'local_pvp' && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs text-slate-400 px-1">
               <span className="flex items-center gap-1.5">

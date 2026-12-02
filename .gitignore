@@ -1,5 +1,26 @@
+# Dependencies
 node_modules/
+
+# Build output & TypeScript incremental cache
 dist/
-server/data/*.sqlite
-server/data/.secret
+*.tsbuildinfo
+
+# Local backend runtime data & secrets (NEVER commit)
+server/data/
+.env
+.env.*
+!.env.example
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.log
+
+# OS & Editor files
 .DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/

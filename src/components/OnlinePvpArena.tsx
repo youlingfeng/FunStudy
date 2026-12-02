@@ -30,6 +30,7 @@ import type {
   MatchSummary,
   VocabBookId,
   VocabWord,
+  WrongQuestionReview,
 } from '../types/game';
 
 interface OnlineRoomPlayer {
@@ -59,7 +60,7 @@ interface SerializedRoom {
 
 interface OnlineQuestionPayload {
   id: string;
-  mode: 'en_to_zh' | 'zh_to_en';
+  mode: 'en_to_zh' | 'zh_to_en' | 'math_choice';
   prompt: string;
   subPrompt?: string;
   speakText?: string;
@@ -96,7 +97,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const {
     playerName,
     realmIndex,
+    selectedSubject,
     selectedBook,
+    selectedMathGrade,
     selectedArena,
     equippedCharacterId,
     equippedSkins,
@@ -148,6 +151,11 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   mySeatRef.current = mySeat;
   const roomRef = useRef<SerializedRoom | null>(null);
   roomRef.current = room;
+  const questionRef = useRef<OnlineQuestionPayload | null>(null);
+  questionRef.current = question;
+  const myPickedIdxRef = useRef<number | null>(null);
+  myPickedIdxRef.current = myPickedIdx;
+  const wrongReviewsRef = useRef<WrongQuestionReview[]>([]);
 
   // Canvas VFX
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -287,7 +295,22 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
         const seat = mySeatRef.current;
         const myAns = seat === 'p1' ? p1Answer : p2Answer;
         if (!myAns.isCorrect) {
-          recordWrongWord(sourceWord);
+          const curQ = questionRef.current;
+          const picked = myPickedIdxRef.current;
+          const isTimeout = picked === null;
+          const userAnsText =
+            !isTimeout && curQ ? (curQ.options[picked] ?? '超时未作答') : '超时未作答';
+          const correctAnsText = curQ ? (curQ.options[ci] ?? sourceWord.meaning) : sourceWord.meaning;
+          wrongReviewsRef.current.push({
+            id: `online_${wrongReviewsRef.current.length + 1}_${sourceWord.id}`,
+            word: sourceWord,
+            prompt: curQ?.prompt ?? sourceWord.word,
+            subPrompt: curQ?.subPrompt ?? sourceWord.phonetic,
+            userAnswer: userAnsText,
+            correctAnswer: correctAnsText,
+            isTimeout,
+          });
+          recordWrongWord(sourceWord, userAnsText);
         }
 
         if (actions.length === 0) {
@@ -434,6 +457,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
           expGained,
           stonesGained,
           wrongWordsThisMatch: myStats.wrongWords,
+          wrongReviewsThisMatch: wrongReviewsRef.current,
           opponentName: opp?.displayName ?? '在线道友',
           opponentRealm: getRealmByIndex(opp?.realmIndex ?? 0).fullName,
         });
@@ -502,7 +526,13 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     setErrorMsg(null);
     socket.emit(
       'room:create',
-      { bookId: selectedBook, arenaId: selectedArena, player: myPlayerPayload() },
+      {
+        subjectId: selectedSubject,
+        bookId: selectedBook,
+        mathGradeId: selectedMathGrade,
+        arenaId: selectedArena,
+        player: myPlayerPayload(),
+      },
       (res: { ok: boolean; roomCode?: string; seat?: 'p1' | 'p2'; room?: SerializedRoom; error?: string }) => {
         if (!res?.ok) {
           setErrorMsg(res?.error || '创建房间失败');
@@ -546,7 +576,13 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     soundEngine.playClick();
     socket.emit(
       'match:queue',
-      { bookId: selectedBook, arenaId: selectedArena, player: myPlayerPayload() },
+      {
+        subjectId: selectedSubject,
+        bookId: selectedBook,
+        mathGradeId: selectedMathGrade,
+        arenaId: selectedArena,
+        player: myPlayerPayload(),
+      },
       (res: { ok: boolean; matched?: boolean }) => {
         if (res?.ok && !res.matched) {
           setLobbyState('queuing');
@@ -926,7 +962,12 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             <div className="w-full max-w-xl rounded-2xl bg-slate-950/80 backdrop-blur-md border border-cyan-400/40 px-5 py-3.5 text-center shadow-2xl">
               <div className="flex items-center justify-center gap-2 mb-1">
                 <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-[11px] font-bold text-cyan-200">
-                  真人实时 PK · {question.mode === 'en_to_zh' ? '英译汉' : '汉译英'}
+                  真人实时 PK ·{' '}
+                  {question.mode === 'math_choice'
+                    ? '小学数学速算'
+                    : question.mode === 'en_to_zh'
+                      ? '英译汉'
+                      : '汉译英'}
                 </span>
                 <span className="text-xs text-amber-200 font-medium">{bannerText}</span>
               </div>

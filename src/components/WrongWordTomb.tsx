@@ -62,19 +62,28 @@ export const WrongWordTomb: React.FC<WrongWordTombProps> = ({ onBack, onStartDem
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xl font-extrabold text-white">{rec.word.word}</span>
-                    <span className="text-xs font-mono text-slate-400">{rec.word.phonetic}</span>
-                    <button
-                      onClick={() => soundEngine.speakWord(rec.word.word)}
-                      className="p-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 transition cursor-pointer"
-                      title="朗读"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                    </button>
+                    <span className="text-lg font-extrabold text-white">{rec.word.word}</span>
+                    <span className="text-xs font-mono text-amber-300">{rec.word.phonetic}</span>
+                    {!rec.word.id.startsWith('math_') && (
+                      <button
+                        onClick={() => soundEngine.speakWord(rec.word.word)}
+                        className="p-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 transition cursor-pointer"
+                        title="朗读"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                  <div className="text-sm text-slate-200 mt-1">
-                    <span className="text-cyan-300 font-mono mr-1.5">{rec.word.pos}</span>
-                    {rec.word.meaning}
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-bold">
+                      ✓ 正解：{rec.word.pos ? `${rec.word.pos} ` : ''}
+                      {rec.word.meaning}
+                    </span>
+                    {rec.lastWrongAnswer && (
+                      <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-200">
+                        ✗ 上次误答：<span className="line-through">{rec.lastWrongAnswer}</span>
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 mt-2 text-[11px] text-slate-400">
                     <span className="text-rose-300 flex items-center gap-1">

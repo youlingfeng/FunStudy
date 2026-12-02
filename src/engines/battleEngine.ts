@@ -43,6 +43,8 @@ export interface PlayerAnswer {
   elapsedMs: number;
   isCorrect: boolean;
   isSpellExecute?: boolean;
+  /** Exact option text or typed spelling/number entered by the player */
+  rawAnswer?: string;
 }
 
 export interface PetAssistAction {

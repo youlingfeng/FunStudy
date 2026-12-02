@@ -1,9 +1,9 @@
 import { ALL_VOCAB_WORDS, getWordsByBook } from '../data/vocab';
-import type { BattleQuestion, QuestionMode, VocabBookId, VocabWord } from '../types/game';
+import type { BattleQuestion, QuestionMode, SubjectId, VocabBookId, VocabWord } from '../types/game';
 
 /** Extensible contract so future subjects (Math, Poetry, History) plug right in */
 export interface SubjectQuestionProvider {
-  subjectId: 'english';
+  subjectId: SubjectId;
   generateQuestion: (usedIds: Set<string>, preferredMode?: QuestionMode) => BattleQuestion;
 }
 

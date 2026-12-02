@@ -197,12 +197,24 @@ const CHAR_STATS = {
 };
 
 const WEAPON_ATK = {
-  wp_qingfeng: 2,
-  wp_hanshuang: 5,
-  wp_chiyan: 9,
-  wp_zixiao: 14,
-  wp_xinghe: 20,
-  wp_xuanyuan: 28,
+  // 10 Mythological Flying Swords & Legendary Artifacts (神兵法宝)
+  fb_qinglian: 3,
+  fb_taie: 6,
+  fb_hulu: 7,
+  fb_bajiao: 11,
+  fb_ziying: 15,
+  fb_linglong: 16,
+  fb_zhuxian: 21,
+  fb_fantian: 23,
+  fb_xuanyuan: 29,
+  fb_donghuang: 31,
+  // Legacy IDs for backwards compatibility
+  wp_qingfeng: 3,
+  wp_hanshuang: 6,
+  wp_chiyan: 11,
+  wp_zixiao: 15,
+  wp_xinghe: 21,
+  wp_xuanyuan: 29,
 };
 
 function computeStats(realmIndex, charId, weaponId) {
@@ -230,7 +242,125 @@ function shuffle(arr) {
   return copy;
 }
 
-function drawOnlineQuestion(bookId, usedIds) {
+function randInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function drawOnlineMathQuestion(gradeId) {
+  let prompt = '';
+  let ans = 0;
+  let tag = '小学速算';
+  let explanation = '';
+
+  if (gradeId === 'math_high') {
+    const k = randInt(1, 3);
+    if (k === 1) {
+      const a = randInt(2, 8);
+      const x = randInt(3, 14);
+      const b = randInt(3, 18);
+      const rhs = a * x + b;
+      tag = '简易方程';
+      prompt = `方程 ${a}x + ${b} = ${rhs}，求 x = ?`;
+      ans = x;
+      explanation = `${a}x = ${rhs - b}，故 x = ${x}`;
+    } else if (k === 2) {
+      const base = [100, 120, 150, 200, 240, 300, 400][randInt(0, 6)];
+      const pct = [10, 15, 20, 25, 30, 40, 50][randInt(0, 6)];
+      ans = Math.round((base * pct) / 100);
+      tag = '百分数';
+      prompt = `${base} 的 ${pct}% 是多少？`;
+      explanation = `${base} × ${pct}% = ${ans}`;
+    } else {
+      const pairs = [[2.5, 4], [1.25, 8], [1.5, 6], [2.4, 5], [3.5, 4], [0.5, 18]];
+      const [a, b] = pairs[randInt(0, pairs.length - 1)];
+      ans = Math.round(a * b * 100) / 100;
+      tag = '小数巧算';
+      prompt = `${a} × ${b} = ?`;
+      explanation = `${a} × ${b} = ${ans}`;
+    }
+  } else if (gradeId === 'math_mid') {
+    const k = randInt(1, 3);
+    if (k === 1) {
+      const a = randInt(12, 42);
+      const b = randInt(3, 9);
+      ans = a * b;
+      tag = '多位乘法';
+      prompt = `${a} × ${b} = ?`;
+      explanation = `${a} × ${b} = ${ans}`;
+    } else if (k === 2) {
+      const a = randInt(6, 20);
+      const b = randInt(5, 18);
+      const c = randInt(2, 6);
+      ans = (a + b) * c;
+      tag = '括号混合运算';
+      prompt = `(${a} + ${b}) × ${c} = ?`;
+      explanation = `先算 ${a}+${b}=${a + b}，再乘 ${c} 得 ${ans}`;
+    } else {
+      const d = randInt(4, 12);
+      const q = randInt(11, 24);
+      ans = q;
+      tag = '多位除法';
+      prompt = `${d * q} ÷ ${d} = ?`;
+      explanation = `${d} × ${q} = ${d * q}`;
+    }
+  } else {
+    const k = randInt(1, 3);
+    if (k === 1) {
+      const a = randInt(12, 65);
+      const b = randInt(9, 98 - a);
+      ans = a + b;
+      tag = '百内加法';
+      prompt = `${a} + ${b} = ?`;
+      explanation = `${a} + ${b} = ${ans}`;
+    } else if (k === 2) {
+      const a = randInt(2, 9);
+      const b = randInt(2, 9);
+      ans = a * b;
+      tag = '九九乘法';
+      prompt = `${a} × ${b} = ?`;
+      explanation = `${a} × ${b} = ${ans}`;
+    } else {
+      const d = randInt(2, 9);
+      const q = randInt(2, 9);
+      ans = q;
+      tag = '表内除法';
+      prompt = `${d * q} ÷ ${d} = ?`;
+      explanation = `${d} × ${q} = ${d * q}`;
+    }
+  }
+
+  const ansStr = String(ans);
+  const set = new Set([ansStr]);
+  for (const cand of shuffle([ans + 1, ans - 1, ans + 2, ans - 2, ans + 10, ans - 10, ans + 3])) {
+    if (set.size >= 4) break;
+    if (cand >= 0) set.add(String(cand));
+  }
+  const options = shuffle(Array.from(set));
+  const correctIndex = options.indexOf(ansStr);
+  const id = `math_online_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+
+  return {
+    id,
+    mode: 'math_choice',
+    prompt,
+    subPrompt: `小学数学 · ${tag}`,
+    options,
+    correctIndex,
+    sourceWord: {
+      id,
+      word: prompt,
+      phonetic: `答案：${ansStr}`,
+      pos: `[${tag}]`,
+      meaning: explanation,
+      book: 'primary',
+    },
+  };
+}
+
+function drawOnlineQuestion(bookId, usedIds, subjectId = 'english', mathGradeId = 'math_low') {
+  if (subjectId === 'math') {
+    return drawOnlineMathQuestion(mathGradeId);
+  }
   const pool = vocabPools[bookId]?.length ? vocabPools[bookId] : vocabPools.primary;
   let candidates = pool.filter((w) => !usedIds.has(w.id));
   if (candidates.length === 0) {
@@ -598,7 +728,7 @@ function serializeRoom(room) {
 function startOnlineRound(room) {
   if (!room || room.status !== 'playing') return;
   room.roundNum += 1;
-  const q = drawOnlineQuestion(room.bookId, room.usedIds);
+  const q = drawOnlineQuestion(room.bookId, room.usedIds, room.subjectId, room.mathGradeId);
   room.currentQuestion = q;
   room.roundStartAt = Date.now();
   room.answers = { p1: null, p2: null };
@@ -810,14 +940,16 @@ function cleanupSocketFromRooms(socketId) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('room:create', ({ bookId, arenaId, player }, cb) => {
+  socket.on('room:create', ({ subjectId, bookId, mathGradeId, arenaId, player }, cb) => {
     cleanupSocketFromRooms(socket.id);
     let roomCode = generateCode(6);
     while (rooms.has(roomCode)) roomCode = generateCode(6);
 
     const room = {
       roomCode,
+      subjectId: subjectId === 'math' ? 'math' : 'english',
       bookId: vocabPools[bookId]?.length ? bookId : 'primary',
+      mathGradeId: mathGradeId || 'math_low',
       arenaId: arenaId || 'qingyun',
       status: 'waiting',
       roundNum: 0,
@@ -859,12 +991,18 @@ io.on('connection', (socket) => {
     setTimeout(() => startOnlineRound(room), 1200);
   });
 
-  socket.on('match:queue', ({ bookId, arenaId, player }, cb) => {
+  socket.on('match:queue', ({ subjectId, bookId, mathGradeId, arenaId, player }, cb) => {
     cleanupSocketFromRooms(socket.id);
+    const subj = subjectId === 'math' ? 'math' : 'english';
     const book = vocabPools[bookId]?.length ? bookId : 'primary';
 
-    // Look for an opponent in queue (prefer same book, else any book)
-    let idx = matchQueue.findIndex((m) => m.bookId === book && m.socketId !== socket.id);
+    // Look for an opponent in queue (prefer same subject & book)
+    let idx = matchQueue.findIndex(
+      (m) => m.subjectId === subj && m.bookId === book && m.socketId !== socket.id
+    );
+    if (idx === -1) {
+      idx = matchQueue.findIndex((m) => m.subjectId === subj && m.socketId !== socket.id);
+    }
     if (idx === -1) {
       idx = matchQueue.findIndex((m) => m.socketId !== socket.id);
     }
@@ -878,7 +1016,9 @@ io.on('connection', (socket) => {
 
         const room = {
           roomCode,
+          subjectId: peer.subjectId || subj,
           bookId: peer.bookId,
+          mathGradeId: peer.mathGradeId || mathGradeId || 'math_low',
           arenaId: peer.arenaId || arenaId || 'qingyun',
           status: 'playing',
           roundNum: 0,
@@ -904,7 +1044,14 @@ io.on('connection', (socket) => {
       }
     }
 
-    matchQueue.push({ socketId: socket.id, bookId: book, arenaId: arenaId || 'qingyun', player });
+    matchQueue.push({
+      socketId: socket.id,
+      subjectId: subj,
+      bookId: book,
+      mathGradeId: mathGradeId || 'math_low',
+      arenaId: arenaId || 'qingyun',
+      player,
+    });
     cb?.({ ok: true, matched: false, queued: true });
   });
 

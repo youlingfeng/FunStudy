@@ -14,11 +14,12 @@ import {
 import { CHARACTERS } from '../data/characters';
 import { PETS } from '../data/pets';
 import { getSkinsForCharacter, RARITY_STYLE_MAP } from '../data/skins';
-import { WEAPONS } from '../data/weapons';
+import { getWeaponById, WEAPONS } from '../data/weapons';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
 import type { WeaponDef } from '../types/game';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { WeaponVisual } from './WeaponVisual';
 
 interface SkinWardrobeProps {
@@ -38,6 +39,8 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     equippedWeaponId,
     ownedPets,
     equippedPetId,
+    avatarStyle,
+    setAvatarStyle,
     p2CharacterId,
     equipCharacter,
     setP2Character,
@@ -51,16 +54,19 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
   } = useGameStore();
 
   const [tab, setTab] = useState<WardrobeTab>('skins');
+  const [weaponFilter, setWeaponFilter] = useState<'all' | 'flying_sword' | 'artifact'>('all');
   const [selectedCharId, setSelectedCharId] = useState(equippedCharacterId);
   const [previewSkinId, setPreviewSkinId] = useState(
     equippedSkins[equippedCharacterId] ?? 'lin_t1'
   );
+  const [previewWeaponId, setPreviewWeaponId] = useState<string | null>(equippedWeaponId);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeChar = CHARACTERS.find((c) => c.id === selectedCharId) ?? CHARACTERS[0];
   const charSkins = getSkinsForCharacter(activeChar.id);
   const previewSkin = charSkins.find((s) => s.id === previewSkinId) ?? charSkins[0];
-  const activeWeapon = WEAPONS.find((w) => w.id === equippedWeaponId) ?? null;
+  const activeWeapon = getWeaponById(equippedWeaponId);
+  const previewWeapon = getWeaponById(previewWeaponId) ?? activeWeapon;
   const activePet = PETS.find((p) => p.id === equippedPetId) ?? null;
 
   const isCharOwned = ownedCharacters.includes(activeChar.id);
@@ -122,10 +128,10 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     if (owned) {
       soundEngine.playSlash(wp.tier >= 4);
       equipWeapon(wp.id);
-      showToast(`已装备神兵【${wp.rarity} · ${wp.name}】！`);
+      showToast(`已装备神兵法宝【${wp.rarity} · ${wp.name}】！`);
     } else if (unlockWeapon(wp.id)) {
       soundEngine.playVictory();
-      showToast(`铸炼购买成功！已装备【${wp.rarity} · ${wp.name}】！`);
+      showToast(`祭炼成功！已装备【${wp.rarity} · ${wp.name}】！`);
     } else {
       soundEngine.playWrong();
       showToast(`灵石不足，还差 ${wp.price - spiritStones} 灵石！`);
@@ -168,20 +174,50 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
             </button>
             <div>
               <h1 className="font-calligraphy text-2xl md:text-3xl text-amber-200 tracking-wider">
-                霓裳仙阁 · 六派皮肤 · 六品神兵 · 灵宠契约
+                霓裳仙阁 · 六派皮肤 · 神兵法宝 · 灵宠契约
               </h1>
               <p className="text-xs text-slate-400">
-                凡品→玄品→地品→天品→仙品→神品，品级越高光环与战斗攻击特效越华丽
+                十件神话传说飞剑与上古法宝，凡品至神品阶梯进阶，专属战斗特效与光环加持
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Avatar Model Style Toggle (Default Portrait vs Modular 2D Paper-Doll) */}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-cyan-500/40 text-[11px]">
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  setAvatarStyle('portrait');
+                }}
+                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                  avatarStyle === 'portrait'
+                    ? 'bg-purple-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                原版立绘
+              </button>
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  setAvatarStyle('modular');
+                }}
+                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                  avatarStyle === 'modular'
+                    ? 'bg-cyan-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                2D分层换装
+              </button>
+            </div>
+
             <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
               {(
                 [
                   { id: 'skins', label: '门派皮肤 (36)', icon: Shirt },
-                  { id: 'weapons', label: '神兵武器 (6)', icon: Swords },
+                  { id: 'weapons', label: '神兵法宝 (10)', icon: Swords },
                   { id: 'pets', label: '灵宠仙兽 (6)', icon: Cat },
                 ] as const
               ).map((t) => {
@@ -436,12 +472,20 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                           className="absolute inset-2 rounded-full blur-md opacity-35"
                           style={{ backgroundColor: skin.palette.primary }}
                         />
-                        <img
-                          src={skin.imageUrl}
-                          alt={skin.name}
-                          style={{ filter: skin.imageFilter }}
-                          className="relative h-full w-auto object-contain drop-shadow"
-                        />
+                        {avatarStyle === 'modular' ? (
+                          <ModularHeroAvatar
+                            skin={skin}
+                            weapon={activeWeapon}
+                            className="relative h-full w-auto"
+                          />
+                        ) : (
+                          <img
+                            src={skin.imageUrl}
+                            alt={skin.name}
+                            style={{ filter: skin.imageFilter }}
+                            className="relative h-full w-auto object-contain drop-shadow"
+                          />
+                        )}
                       </div>
 
                       <div>
@@ -484,93 +528,188 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
         </main>
       )}
 
-      {/* ===== TAB 2: 6 WEAPONS ===== */}
+      {/* ===== TAB 2: 10 MYTHOLOGICAL FLYING SWORDS & ARTIFACTS (神兵法宝) ===== */}
       {tab === 'weapons' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="font-serif-sc text-xl font-bold text-white">
-                神兵武器阁（六把分品级仙兵）
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                装备不同品级的神兵，不仅提升基础攻击与会心，每次答对出剑都会触发专属武器攻击特效！
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Live Floating/Hand-Grip Artifact Preview Showcase */}
+          <div className="lg:col-span-4 lg:sticky lg:top-6 rounded-2xl border border-slate-700/70 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[440px]">
+            <div className="w-full flex items-center justify-between z-20 gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-xs font-bold text-cyan-200 shrink-0">
+                法宝悬护预览
+              </span>
+              <span className="text-xs text-amber-300 font-bold truncate">
+                {previewWeapon ? `${previewWeapon.rarity}·${previewWeapon.name}` : '未佩戴法宝'}
+              </span>
+            </div>
+
+            <div className="relative z-10 my-4">
+              <HeroAuraDisplay
+                skin={previewSkin}
+                weapon={previewWeapon}
+                showWeapon={Boolean(previewWeapon)}
+                sizeClass="h-68 md:h-76"
+                pet={activePet}
+                showPet={Boolean(activePet)}
+              />
+            </div>
+
+            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
+              <div className="text-xs font-bold text-white">
+                {previewWeapon
+                  ? `${previewWeapon.category === 'flying_sword' ? '⚔ 神话飞剑' : '✦ 上古法宝'} · ${previewWeapon.originMyth}`
+                  : '点击右侧任意神兵法宝，立即预览悬护形态与专属特效！'}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {previewWeapon
+                  ? `专属特效【${previewWeapon.effectName}】：${previewWeapon.effectDesc}`
+                  : '包含 5 柄神话飞剑与 5 件上古法宝，购得祭炼后即可悬护身侧并在战斗中触发独特攻伐特效。'}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {WEAPONS.map((wp) => {
-              const owned = ownedWeapons.includes(wp.id);
-              const equipped = equippedWeaponId === wp.id;
-              const rStyle = RARITY_STYLE_MAP[wp.rarity];
-              return (
-                <div
-                  key={wp.id}
-                  className={`rounded-2xl bg-slate-900/85 border p-5 flex flex-col justify-between gap-4 transition ${
-                    equipped ? rStyle.border : 'border-slate-800 hover:border-slate-600'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${rStyle.badge}`}>
-                        {wp.rarity} · T{wp.tier}
-                      </span>
-                      {equipped ? (
-                        <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
-                          <Check className="w-3.5 h-3.5" /> 已装备
-                        </span>
-                      ) : owned ? (
-                        <span className="text-xs text-cyan-300">已铸炼</span>
-                      ) : (
-                        <span className="text-xs font-mono font-bold text-amber-300">
-                          {wp.price} 灵石
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="h-32 rounded-xl bg-slate-950/80 border border-white/5 flex items-center justify-center relative overflow-hidden mb-3">
-                      <WeaponVisual weapon={wp} className="w-24 h-24" />
-                    </div>
-
-                    <div className="font-serif-sc text-lg font-bold text-white">{wp.name}</div>
-                    <div className="flex items-center gap-3 text-xs font-mono mt-1">
-                      <span className="text-cyan-300 font-bold">攻击 +{wp.attackBonus}</span>
-                      {wp.critBonus > 0 && (
-                        <span className="text-amber-300 font-bold">
-                          会心 +{Math.round(wp.critBonus * 100)}%
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-3 rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
-                      <div className="text-xs font-bold text-amber-200 flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5" /> 攻击特效：【{wp.effectName}】
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                        {wp.effectDesc}
-                      </p>
-                    </div>
-                  </div>
-
+          {/* 10 Mythological Flying Swords & Artifacts Grid */}
+          <div className="lg:col-span-8 space-y-4">
+            {/* Category Filter Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                {(
+                  [
+                    { id: 'all', label: `全部神兵法宝 (${WEAPONS.length})` },
+                    {
+                      id: 'flying_sword',
+                      label: `⚔ 神话飞剑 (${WEAPONS.filter((w) => w.category === 'flying_sword').length})`,
+                    },
+                    {
+                      id: 'artifact',
+                      label: `✦ 上古法宝 (${WEAPONS.filter((w) => w.category === 'artifact').length})`,
+                    },
+                  ] as const
+                ).map((f) => (
                   <button
-                    onClick={() => handleWeaponAction(wp)}
-                    className={`w-full py-2.5 rounded-xl font-bold text-sm transition cursor-pointer ${
-                      equipped
-                        ? 'bg-emerald-500/20 hover:bg-rose-500/20 border border-emerald-400/50 hover:border-rose-400/50 text-emerald-200 hover:text-rose-200'
-                        : owned
-                          ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
-                          : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950'
+                    key={f.id}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setWeaponFilter(f.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      weaponFilter === f.id
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow'
+                        : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {equipped
-                      ? '✓ 已装备（点击卸下）'
-                      : owned
-                        ? '立即装备'
-                        : `购买铸炼 (${wp.price} 灵石)`}
+                    {f.label}
                   </button>
-                </div>
-              );
-            })}
+                ))}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                点击卡片预览 · 祭炼后可随时切换悬护
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {WEAPONS.filter(
+                (wp) => weaponFilter === 'all' || wp.category === weaponFilter
+              ).map((wp) => {
+                const owned = ownedWeapons.includes(wp.id);
+                const equipped = equippedWeaponId === wp.id;
+                const isPreviewing = previewWeapon?.id === wp.id;
+                const rStyle = RARITY_STYLE_MAP[wp.rarity];
+                const isSword = wp.category === 'flying_sword';
+                return (
+                  <div
+                    key={wp.id}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setPreviewWeaponId(wp.id);
+                    }}
+                    className={`rounded-2xl bg-slate-900/85 border p-4 flex flex-col justify-between gap-3 transition cursor-pointer ${
+                      isPreviewing
+                        ? `${rStyle.border} ring-1 ring-amber-300/70`
+                        : equipped
+                          ? rStyle.border
+                          : 'border-slate-800 hover:border-slate-600'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${rStyle.badge}`}>
+                            {wp.rarity}·T{wp.tier}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                              isSword
+                                ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                                : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                            }`}
+                          >
+                            {isSword ? '飞剑' : '法宝'}
+                          </span>
+                        </div>
+                        {equipped ? (
+                          <span className="text-xs font-bold text-emerald-300 flex items-center gap-0.5 shrink-0">
+                            <Check className="w-3.5 h-3.5" /> 已悬护
+                          </span>
+                        ) : owned ? (
+                          <span className="text-xs text-cyan-300 shrink-0">已祭炼</span>
+                        ) : (
+                          <span className="text-xs font-mono font-bold text-amber-300 shrink-0">
+                            {wp.price} 灵石
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-28 rounded-xl bg-slate-950/80 border border-white/5 flex items-center justify-center relative overflow-hidden mb-2.5">
+                        <WeaponVisual weapon={wp} className="w-24 h-24" />
+                      </div>
+
+                      <div className="font-serif-sc text-base font-bold text-white">{wp.name}</div>
+                      <div className="text-[10px] text-amber-300/80 truncate mt-0.5">
+                        {wp.originMyth}
+                      </div>
+                      <div className="flex items-center gap-3 text-xs font-mono mt-1">
+                        <span className="text-cyan-300 font-bold">攻击 +{wp.attackBonus}</span>
+                        {wp.critBonus > 0 && (
+                          <span className="text-amber-300 font-bold">
+                            会心 +{Math.round(wp.critBonus * 100)}%
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 rounded-xl bg-slate-950/75 border border-slate-800 p-2">
+                        <div className="text-[11px] font-bold text-amber-200 flex items-center gap-1">
+                          <Sparkles className="w-3 h-3" /> 特效：【{wp.effectName}】
+                        </div>
+                        <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">
+                          {wp.effectDesc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPreviewWeaponId(wp.id);
+                        handleWeaponAction(wp);
+                      }}
+                      className={`w-full py-2 rounded-xl font-bold text-xs transition cursor-pointer ${
+                        equipped
+                          ? 'bg-emerald-500/20 hover:bg-rose-500/20 border border-emerald-400/50 hover:border-rose-400/50 text-emerald-200 hover:text-rose-200'
+                          : owned
+                            ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
+                            : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950'
+                      }`}
+                    >
+                      {equipped
+                        ? '✓ 已悬护出战（点击卸下）'
+                        : owned
+                          ? '立即装备悬护'
+                          : `购买祭炼 (${wp.price} 灵石)`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </main>
       )}

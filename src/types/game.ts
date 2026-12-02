@@ -1,8 +1,16 @@
-export type SubjectId = 'english';
+export type SubjectId = 'english' | 'math';
 
 export type VocabBookId = 'primary' | 'middle' | 'high' | 'wrong_words';
 
-export type QuestionMode = 'en_to_zh' | 'zh_to_en' | 'listen_to_zh' | 'spell_execute';
+export type MathGradeId = 'math_low' | 'math_mid' | 'math_high';
+
+export type QuestionMode =
+  | 'en_to_zh'
+  | 'zh_to_en'
+  | 'listen_to_zh'
+  | 'spell_execute'
+  | 'math_choice'
+  | 'math_execute';
 
 export type QuestionPreference = 'choice_only' | 'execute_spell' | 'pure_spell';
 
@@ -14,13 +22,31 @@ export type ElementType = 'sword' | 'flame' | 'thunder' | 'ice' | 'ink' | 'wind'
 
 export type ItemRarity = '凡品' | '玄品' | '地品' | '天品' | '仙品' | '神品';
 
+export type WeaponCategory = 'flying_sword' | 'artifact';
+
+export type WeaponVisualType =
+  | 'lotus_sword'
+  | 'frost_sword'
+  | 'thunder_sword'
+  | 'sword_array'
+  | 'xuanyuan_sword'
+  | 'gourd'
+  | 'fan'
+  | 'pagoda'
+  | 'seal'
+  | 'bell';
+
 export type WeaponEffectType =
   | 'sword_beam'
   | 'frost_shard'
+  | 'gourd_dart'
   | 'flame_nova'
   | 'thunder_strike'
+  | 'pagoda_seal'
   | 'star_rain'
-  | 'chaos_cleave';
+  | 'heaven_seal'
+  | 'chaos_cleave'
+  | 'chaos_bell';
 
 export interface VocabWord {
   id: string;
@@ -55,9 +81,12 @@ export interface BattleQuestion {
   speakText?: string;
   options: string[];
   correctIndex: number;
+  /** For spell_execute / math_execute mode */
   spellAnswer?: string;
   spellHintIndices?: number[];
   spellTileLetters?: string[];
+  /** Human-readable solution explanation (especially helpful for Math!) */
+  explanation?: string;
   sourceWord: VocabWord;
 }
 
@@ -132,6 +161,9 @@ export interface SkinDef {
 export interface WeaponDef {
   id: string;
   name: string;
+  category: WeaponCategory;
+  visualType: WeaponVisualType;
+  originMyth: string;
   rarity: ItemRarity;
   tier: 1 | 2 | 3 | 4 | 5 | 6;
   attackBonus: number;
@@ -178,6 +210,53 @@ export interface WrongWordRecord {
   wrongCount: number;
   streakCorrect: number;
   lastWrongAt: number;
+  /** Most recent wrong answer chosen or typed by the player for easy comparison */
+  lastWrongAnswer?: string;
+}
+
+export interface WrongQuestionReview {
+  id: string;
+  word: VocabWord;
+  prompt: string;
+  subPrompt?: string;
+  userAnswer: string;
+  correctAnswer: string;
+  isTimeout?: boolean;
+  explanation?: string;
+}
+
+export type PvpQuestionCount = 10 | 15 | 20 | 30;
+
+export interface PvpFighterResultStats {
+  displayName: string;
+  characterId: string;
+  skinId: string;
+  weaponName: string | null;
+  remainingHp: number;
+  maxHp: number;
+  correct: number;
+  wrong: number;
+  maxCombo: number;
+  ultTriggers: number;
+  totalDamage: number;
+  avgAnswerMs: number | null;
+  fastestMs: number | null;
+  wrongWords: VocabWord[];
+  wrongReviews: WrongQuestionReview[];
+}
+
+export interface BreakthroughInfo {
+  oldRealmName: string;
+  newRealmName: string;
+  oldRealmGradient: string;
+  newRealmGradient: string;
+  oldMaxHp: number;
+  newMaxHp: number;
+  oldAttack: number;
+  newAttack: number;
+  bonusStones: number;
+  expGained: number;
+  unlockNote?: string;
 }
 
 export interface MatchSummary {
@@ -191,9 +270,18 @@ export interface MatchSummary {
   expGained: number;
   stonesGained: number;
   brokeThroughTo?: string;
+  breakthroughInfo?: BreakthroughInfo;
   wrongWordsThisMatch: VocabWord[];
+  wrongReviewsThisMatch?: WrongQuestionReview[];
   opponentName: string;
   opponentRealm: string;
+  /** Detailed split stats for Local 2P PK */
+  localPvpDetails?: {
+    questionCount: PvpQuestionCount;
+    durationSec: number;
+    p1: PvpFighterResultStats;
+    p2: PvpFighterResultStats;
+  };
 }
 
 export type FighterAnimState = 'idle' | 'attack' | 'ult' | 'hit' | 'defeat';
