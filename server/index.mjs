@@ -8,7 +8,25 @@ import { Server as SocketIOServer } from 'socket.io';
 const PORT = Number(process.env.PORT || 3001);
 const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
 const VOCAB_DIR = path.resolve(process.cwd(), 'public', 'vocab');
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
 fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+};
 
 // ===== PERSISTENT TOKEN SECRET =====
 const SECRET_FILE = path.join(DATA_DIR, '.secret');
@@ -86,7 +104,7 @@ function defaultProfile(username) {
     playerName: username,
     realmIndex: 0,
     exp: 0,
-    spiritStones: 100000,
+    spiritStones: 120,
     totalWins: 0,
     totalMatches: 0,
     bestCombo: 0,
@@ -454,6 +472,14 @@ function getAuthUserFromReq(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const pathname = url.pathname;
+
+  // Let Socket.IO handle its own polling/upgrade endpoints cleanly
+  if (pathname.startsWith('/socket.io')) {
+    return;
+  }
+
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -463,9 +489,6 @@ const server = http.createServer(async (req, res) => {
     res.end();
     return;
   }
-
-  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
-  const pathname = url.pathname;
 
   try {
     if (req.method === 'GET' && pathname === '/api/health') {
@@ -652,6 +675,47 @@ const server = http.createServer(async (req, res) => {
         .slice(0, 30);
 
       return sendJson(res, 200, { entries });
+    }
+
+    if (pathname.startsWith('/api/')) {
+      return sendJson(res, 404, { error: '接口不存在' });
+    }
+
+    // ===== PRODUCTION STATIC FRONTEND SERVING (dist/) =====
+    if ((req.method === 'GET' || req.method === 'HEAD') && fs.existsSync(DIST_DIR)) {
+      const safeRel = decodeURIComponent(pathname).replace(/^\/+/, '');
+      let filePath = path.resolve(DIST_DIR, safeRel || 'index.html');
+      if (!filePath.startsWith(DIST_DIR)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+      }
+      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(DIST_DIR, 'index.html');
+      }
+      if (fs.existsSync(filePath)) {
+        const ext = path.extname(filePath).toLowerCase();
+        const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+        const isHtml = ext === '.html';
+        const isHashedAsset = safeRel.startsWith('assets/index-');
+        const cacheControl = isHtml
+          ? 'no-cache'
+          : isHashedAsset
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=86400';
+        const stat = fs.statSync(filePath);
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Length': stat.size,
+          'Cache-Control': cacheControl,
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
     }
 
     return sendJson(res, 404, { error: '接口不存在' });

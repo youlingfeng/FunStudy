@@ -124,7 +124,7 @@ export const useGameStore = create<GameState>()(
       playerName: '青云剑修',
       realmIndex: 0,
       exp: 0,
-      spiritStones: 100000,
+      spiritStones: 120,
       totalWins: 0,
       totalMatches: 0,
       bestCombo: 0,
@@ -462,7 +462,7 @@ export const useGameStore = create<GameState>()(
     }),
     {
       name: 'funstudy-xianxia-save-v1',
-      version: 4,
+      version: 5,
       migrate: (persisted: unknown, version: number) => {
         const state = (persisted || {}) as Partial<GameState>;
         if (version < 2) {
@@ -476,11 +476,28 @@ export const useGameStore = create<GameState>()(
           }
           state.purchasePolicyV2 = true;
         }
-        if (version < 3) {
-          state.spiritStones = Math.max(Number(state.spiritStones) || 0, 100000);
-        }
         if (version < 4) {
           state.avatarStyle = 'portrait';
+        }
+        if (version < 5) {
+          // Restore production initial state from previous 100,000 test spirit stones
+          state.realmIndex = 0;
+          state.exp = 0;
+          state.spiritStones = 120;
+          state.totalWins = 0;
+          state.totalMatches = 0;
+          state.bestCombo = 0;
+          state.ownedCharacters = ['lin_qingfeng', 'su_hongxiu'];
+          state.ownedSkins = [...DEFAULT_OWNED_SKINS];
+          state.equippedCharacterId = 'lin_qingfeng';
+          state.equippedSkins = { ...DEFAULT_EQUIPPED_SKINS };
+          state.ownedWeapons = [];
+          state.equippedWeaponId = null;
+          state.ownedPets = [];
+          state.equippedPetId = null;
+          state.wrongWords = {};
+          state.authToken = null;
+          state.authUser = null;
         }
         return state as GameState;
       },

@@ -1,0 +1,16 @@
+services:
+  funstudy:
+    build: .
+    container_name: funstudy
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+    volumes:
+      - ./data:/app/server/data
+    networks:
+      - mini_default
+
+networks:
+  mini_default:
+    external: true
