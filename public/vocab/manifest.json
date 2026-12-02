@@ -1,0 +1,41 @@
+{
+  "generatedAt": "2026-12-02T01:18:42.740Z",
+  "sourceRepo": "RealKai42/qwerty-learner (public/dicts)",
+  "books": {
+    "primary": {
+      "count": 700,
+      "units": 14,
+      "file": "/vocab/primary.json",
+      "sources": [
+        "PEPXiaoXue3_1_T.json",
+        "PEPXiaoXue3_2_T.json",
+        "PEPXiaoXue4_1_T.json",
+        "PEPXiaoXue4_2_T.json",
+        "PEPXiaoXue5_1_T.json",
+        "PEPXiaoXue5_2_T.json",
+        "PEPXiaoXue6_1_T.json",
+        "PEPXiaoXue6_2_T.json"
+      ]
+    },
+    "middle": {
+      "count": 1902,
+      "units": 39,
+      "file": "/vocab/middle.json",
+      "sources": [
+        "PEPChuZhong7_1_T.json",
+        "PEPChuZhong7_2_T.json",
+        "PEPChuZhong8_1_T.json",
+        "PEPChuZhong8_2_T.json",
+        "PEPChuZhong9_1_T.json"
+      ]
+    },
+    "high": {
+      "count": 3680,
+      "units": 74,
+      "file": "/vocab/high.json",
+      "sources": [
+        "GaoKao_3500.json"
+      ]
+    }
+  }
+}

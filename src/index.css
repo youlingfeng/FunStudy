@@ -1,0 +1,194 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', 'Noto Serif SC', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+.font-calligraphy {
+  font-family: 'Ma Shan Zheng', 'Noto Serif SC', serif;
+}
+
+.font-serif-sc {
+  font-family: 'Noto Serif SC', serif;
+}
+
+/* ===== Character Combat Keyframes ===== */
+@keyframes hero-idle-left {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-7px) scale(1.015); }
+}
+
+@keyframes hero-idle-right {
+  0%, 100% { transform: scaleX(-1) translateY(0px) scale(1); }
+  50% { transform: scaleX(-1) translateY(-7px) scale(1.015); }
+}
+
+@keyframes hero-attack-left {
+  0% { transform: translateX(0) scale(1); }
+  25% { transform: translateX(-22px) rotate(-4deg) scale(0.98); }
+  55% { transform: translateX(155px) rotate(6deg) scale(1.1); }
+  80% { transform: translateX(120px) rotate(2deg) scale(1.04); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes hero-attack-right {
+  0% { transform: scaleX(-1) translateX(0) scale(1); }
+  25% { transform: scaleX(-1) translateX(-22px) rotate(-4deg) scale(0.98); }
+  55% { transform: scaleX(-1) translateX(155px) rotate(6deg) scale(1.1); }
+  80% { transform: scaleX(-1) translateX(120px) rotate(2deg) scale(1.04); }
+  100% { transform: scaleX(-1) translateX(0) scale(1); }
+}
+
+@keyframes hero-ult-left {
+  0% { transform: translate(0, 0) scale(1); }
+  25% { transform: translate(-18px, -28px) scale(1.08); }
+  55% { transform: translate(200px, -12px) scale(1.18); }
+  80% { transform: translate(150px, 0) scale(1.06); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes hero-ult-right {
+  0% { transform: scaleX(-1) translate(0, 0) scale(1); }
+  25% { transform: scaleX(-1) translate(-18px, -28px) scale(1.08); }
+  55% { transform: scaleX(-1) translate(200px, -12px) scale(1.18); }
+  80% { transform: scaleX(-1) translate(150px, 0) scale(1.06); }
+  100% { transform: scaleX(-1) translate(0, 0) scale(1); }
+}
+
+@keyframes hero-hit-left {
+  0% { transform: translateX(0); opacity: 1; }
+  20% { transform: translateX(-28px) rotate(-8deg); opacity: 0.72; }
+  45% { transform: translateX(-12px) rotate(-3deg); opacity: 1; }
+  70% { transform: translateX(-20px) rotate(-5deg); opacity: 0.85; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes hero-hit-right {
+  0% { transform: scaleX(-1) translateX(0); opacity: 1; }
+  20% { transform: scaleX(-1) translateX(-28px) rotate(-8deg); opacity: 0.72; }
+  45% { transform: scaleX(-1) translateX(-12px) rotate(-3deg); opacity: 1; }
+  70% { transform: scaleX(-1) translateX(-20px) rotate(-5deg); opacity: 0.85; }
+  100% { transform: scaleX(-1) translateX(0); opacity: 1; }
+}
+
+@keyframes hero-defeat-left {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-36px, 34px) rotate(-28deg); opacity: 0.4; }
+}
+
+@keyframes hero-defeat-right {
+  0% { transform: scaleX(-1) translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: scaleX(-1) translate(-36px, 34px) rotate(-28deg); opacity: 0.4; }
+}
+
+@keyframes pet-float-left {
+  0%, 100% { transform: translateY(0px) rotate(-2deg); }
+  50% { transform: translateY(-11px) rotate(3deg); }
+}
+
+@keyframes pet-float-right {
+  0%, 100% { transform: scaleX(-1) translateY(0px) rotate(-2deg); }
+  50% { transform: scaleX(-1) translateY(-11px) rotate(3deg); }
+}
+
+@keyframes pet-dash-left {
+  0% { transform: translate(0, 0) scale(1); }
+  45% { transform: translate(65px, -18px) scale(1.22); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes pet-dash-right {
+  0% { transform: scaleX(-1) translate(0, 0) scale(1); }
+  45% { transform: scaleX(-1) translate(65px, -18px) scale(1.22); }
+  100% { transform: scaleX(-1) translate(0, 0) scale(1); }
+}
+
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes spin-reverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes arena-shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-8px, -5px); }
+  30% { transform: translate(8px, 6px); }
+  45% { transform: translate(-6px, 4px); }
+  60% { transform: translate(6px, -4px); }
+  75% { transform: translate(-3px, 2px); }
+}
+
+@keyframes float-damage {
+  0% { opacity: 0; transform: translate(-50%, 12px) scale(0.6); }
+  18% { opacity: 1; transform: translate(-50%, -14px) scale(1.2); }
+  38% { opacity: 1; transform: translate(-50%, -28px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -74px) scale(0.92); }
+}
+
+@keyframes cutin-slide {
+  0% { opacity: 0; transform: translateX(-100%) skewX(-12deg); }
+  18% { opacity: 1; transform: translateX(0%) skewX(-12deg); }
+  80% { opacity: 1; transform: translateX(0%) skewX(-12deg); }
+  100% { opacity: 0; transform: translateX(100%) skewX(-12deg); }
+}
+
+@keyframes pulse-aura {
+  0%, 100% { opacity: 0.45; transform: scale(0.95); }
+  50% { opacity: 0.92; transform: scale(1.08); }
+}
+
+@keyframes mote-rise {
+  0% { opacity: 0; transform: translateY(16px) scale(0.5); }
+  25% { opacity: 0.95; }
+  80% { opacity: 0.8; }
+  100% { opacity: 0; transform: translateY(-95px) scale(1.15); }
+}
+
+@keyframes weapon-float {
+  0%, 100% { transform: translateY(0px) rotate(-6deg); }
+  50% { transform: translateY(-9px) rotate(2deg); }
+}
+
+@keyframes blade-shimmer {
+  0% { transform: translateX(-130%) rotate(25deg); opacity: 0; }
+  35% { opacity: 0.9; }
+  65% { opacity: 0.9; }
+  100% { transform: translateX(180%) rotate(25deg); opacity: 0; }
+}
+
+.anim-mote-rise { animation: mote-rise 2.4s ease-out infinite; }
+.anim-weapon-float { animation: weapon-float 2.6s ease-in-out infinite; }
+.anim-blade-shimmer { animation: blade-shimmer 2.4s ease-in-out infinite; }
+
+.anim-idle-left { animation: hero-idle-left 2.8s ease-in-out infinite; }
+.anim-idle-right { animation: hero-idle-right 2.8s ease-in-out infinite; }
+.anim-attack-left { animation: hero-attack-left 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.anim-attack-right { animation: hero-attack-right 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.anim-ult-left { animation: hero-ult-left 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.anim-ult-right { animation: hero-ult-right 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.anim-hit-left { animation: hero-hit-left 0.46s ease-out forwards; }
+.anim-hit-right { animation: hero-hit-right 0.46s ease-out forwards; }
+.anim-defeat-left { animation: hero-defeat-left 0.7s ease-out forwards; }
+.anim-defeat-right { animation: hero-defeat-right 0.7s ease-out forwards; }
+.anim-pet-left { animation: pet-float-left 2.5s ease-in-out infinite; }
+.anim-pet-right { animation: pet-float-right 2.5s ease-in-out infinite; }
+.anim-pet-dash-left { animation: pet-dash-left 0.55s ease-out forwards; }
+.anim-pet-dash-right { animation: pet-dash-right 0.55s ease-out forwards; }
+.anim-spin-slow { animation: spin-slow 12s linear infinite; }
+.anim-spin-reverse { animation: spin-reverse 9s linear infinite; }
+.anim-arena-shake { animation: arena-shake 0.38s ease-out; }
+.anim-float-damage { animation: float-damage 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.anim-cutin { animation: cutin-slide 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.anim-pulse-aura { animation: pulse-aura 2.2s ease-in-out infinite; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }

@@ -1,0 +1,945 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Server as SocketIOServer } from 'socket.io';
+
+const PORT = Number(process.env.PORT || 3001);
+const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
+const VOCAB_DIR = path.resolve(process.cwd(), 'public', 'vocab');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// ===== PERSISTENT TOKEN SECRET =====
+const SECRET_FILE = path.join(DATA_DIR, '.secret');
+let TOKEN_SECRET = process.env.FUNSTUDY_SECRET || '';
+if (!TOKEN_SECRET) {
+  if (fs.existsSync(SECRET_FILE)) {
+    TOKEN_SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+  } else {
+    TOKEN_SECRET = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE, TOKEN_SECRET, 'utf8');
+  }
+}
+
+// ===== SQLITE DATABASE =====
+const db = new DatabaseSync(path.join(DATA_DIR, 'funstudy.sqlite'));
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    invite_code TEXT UNIQUE NOT NULL,
+    invited_by TEXT,
+    invited_count INTEGER NOT NULL DEFAULT 0,
+    profile_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+`);
+
+// ===== CRYPTO & TOKEN HELPERS =====
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, key] = String(stored).split(':');
+  if (!salt || !key) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify({ ...payload, iat: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [body, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    return JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function generateCode(len = 6) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function defaultProfile(username) {
+  return {
+    playerName: username,
+    realmIndex: 0,
+    exp: 0,
+    spiritStones: 100000,
+    totalWins: 0,
+    totalMatches: 0,
+    bestCombo: 0,
+    ownedCharacters: ['lin_qingfeng', 'su_hongxiu'],
+    ownedSkins: ['lin_t1', 'su_t1', 'mo_t1', 'gu_t1', 'yun_t1', 'tie_t1'],
+    equippedCharacterId: 'lin_qingfeng',
+    equippedSkins: {
+      lin_qingfeng: 'lin_t1',
+      su_hongxiu: 'su_t1',
+      mo_chen: 'mo_t1',
+      gu_changge: 'gu_t1',
+      yun_nishang: 'yun_t1',
+      tie_zhan: 'tie_t1',
+    },
+    ownedWeapons: [],
+    equippedWeaponId: null,
+    ownedPets: [],
+    equippedPetId: null,
+    wrongWords: {},
+  };
+}
+
+// ===== VOCABULARY LOADER FOR SERVER-AUTHORITATIVE ONLINE PK =====
+const vocabPools = { primary: [], middle: [], high: [] };
+for (const bookId of ['primary', 'middle', 'high']) {
+  const filePath = path.join(VOCAB_DIR, `${bookId}.json`);
+  if (fs.existsSync(filePath)) {
+    try {
+      vocabPools[bookId] = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {
+      vocabPools[bookId] = [];
+    }
+  }
+}
+console.log(
+  `[Server] Loaded K-12 vocab pools: primary=${vocabPools.primary.length}, middle=${vocabPools.middle.length}, high=${vocabPools.high.length}`
+);
+
+// ===== CHARACTER & REALM STATS MIRROR FOR AUTHORITATIVE COMBAT =====
+const MAJOR_STATS = [
+  { hp: 110, atk: 18, critMs: 2600 },
+  { hp: 145, atk: 23, critMs: 2900 },
+  { hp: 190, atk: 29, critMs: 3100 },
+  { hp: 245, atk: 36, critMs: 3250 },
+  { hp: 310, atk: 44, critMs: 3400 },
+  { hp: 385, atk: 53, critMs: 3500 },
+  { hp: 470, atk: 63, critMs: 3600 },
+  { hp: 565, atk: 74, critMs: 3750 },
+  { hp: 680, atk: 88, critMs: 4000 },
+];
+
+const CHAR_STATS = {
+  lin_qingfeng: {
+    hpBonus: 1.0,
+    atkBonus: 1.08,
+    critBonus: 0.15,
+    ultMult: 2.25,
+    ultName: '万剑归宗',
+    ultSub: '青莲剑域 · 破甲疾斩',
+    armorBreak: true,
+  },
+  su_hongxiu: {
+    hpBonus: 1.08,
+    atkBonus: 1.02,
+    critBonus: 0.08,
+    ultMult: 1.95,
+    ultName: '红莲焚天诀',
+    ultSub: '业火莲华 · 浴火回春',
+    healPct: 0.18,
+  },
+  mo_chen: {
+    hpBonus: 1.12,
+    atkBonus: 1.04,
+    critBonus: 0.1,
+    ultMult: 2.05,
+    ultName: '九霄神雷引',
+    ultSub: '天机符阵 · 护体玄雷',
+    shieldPct: 0.22,
+  },
+  gu_changge: {
+    hpBonus: 1.02,
+    atkBonus: 1.06,
+    critBonus: 0.14,
+    ultMult: 2.1,
+    ultName: '山河画卷斩',
+    ultSub: '太虚风云 · 真气回流',
+    mpRefund: 35,
+  },
+  yun_nishang: {
+    hpBonus: 1.18,
+    atkBonus: 0.96,
+    critBonus: 0.08,
+    ultMult: 1.85,
+    ultName: '九转回春阵',
+    ultSub: '灵蝶花雨 · 护体圣愈',
+    healPct: 0.24,
+    shieldPct: 0.12,
+  },
+  tie_zhan: {
+    hpBonus: 1.15,
+    atkBonus: 1.12,
+    critBonus: 0.12,
+    ultMult: 2.45,
+    ultName: '苍龙裂地斩',
+    ultSub: '霸刀无双 · 破甲狂斩',
+    armorBreak: true,
+  },
+};
+
+const WEAPON_ATK = {
+  wp_qingfeng: 2,
+  wp_hanshuang: 5,
+  wp_chiyan: 9,
+  wp_zixiao: 14,
+  wp_xinghe: 20,
+  wp_xuanyuan: 28,
+};
+
+function computeStats(realmIndex, charId, weaponId) {
+  const clamped = Math.max(0, Math.min(26, Number(realmIndex) || 0));
+  const major = MAJOR_STATS[Math.floor(clamped / 3)];
+  const sub = clamped % 3;
+  const baseHp = Math.round(major.hp * (1 + sub * 0.1));
+  const baseAtk = Math.round(major.atk * (1 + sub * 0.08));
+  const c = CHAR_STATS[charId] || CHAR_STATS.lin_qingfeng;
+  const wpAtk = WEAPON_ATK[weaponId] || 0;
+  return {
+    maxHp: Math.round(baseHp * c.hpBonus),
+    baseAttack: Math.round(baseAtk * c.atkBonus + wpAtk),
+    critWindowMs: major.critMs,
+    charMeta: c,
+  };
+}
+
+function shuffle(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function drawOnlineQuestion(bookId, usedIds) {
+  const pool = vocabPools[bookId]?.length ? vocabPools[bookId] : vocabPools.primary;
+  let candidates = pool.filter((w) => !usedIds.has(w.id));
+  if (candidates.length === 0) {
+    usedIds.clear();
+    candidates = [...pool];
+  }
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  usedIds.add(target.id);
+
+  const mode = Math.random() < 0.72 ? 'en_to_zh' : 'zh_to_en';
+  const samePos = pool.filter((w) => w.id !== target.id && w.pos === target.pos && w.meaning !== target.meaning);
+  const others = pool.filter((w) => w.id !== target.id && w.meaning !== target.meaning);
+  const distractors = [];
+  const usedMean = new Set([target.meaning]);
+  for (const src of [samePos, others]) {
+    for (const item of shuffle(src)) {
+      if (distractors.length >= 3) break;
+      if (!usedMean.has(item.meaning)) {
+        distractors.push(item);
+        usedMean.add(item.meaning);
+      }
+    }
+  }
+  const choices = shuffle([target, ...distractors]);
+  const correctIndex = choices.findIndex((c) => c.id === target.id);
+
+  if (mode === 'zh_to_en') {
+    return {
+      id: `${target.id}_${Date.now()}`,
+      mode,
+      prompt: target.meaning,
+      subPrompt: `${target.pos !== 'word' ? '词性 ' + target.pos + ' · ' : ''}选出对应英文单词`,
+      speakText: target.word,
+      options: choices.map((c) => c.word),
+      correctIndex,
+      sourceWord: target,
+    };
+  }
+  return {
+    id: `${target.id}_${Date.now()}`,
+    mode: 'en_to_zh',
+    prompt: target.word,
+    subPrompt: `${target.phonetic}${target.pos !== 'word' ? '  ' + target.pos : ''}`,
+    speakText: target.word,
+    options: choices.map((c) => c.meaning),
+    correctIndex,
+    sourceWord: target,
+  };
+}
+
+// ===== HTTP REST HANDLER =====
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 1_000_000) {
+        req.destroy();
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  });
+  res.end(JSON.stringify(data));
+}
+
+function getAuthUserFromReq(req) {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const payload = verifyToken(token);
+  if (!payload?.userId) return null;
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.userId);
+  return row || null;
+}
+
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    });
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const pathname = url.pathname;
+
+  try {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      return sendJson(res, 200, {
+        ok: true,
+        vocabCounts: {
+          primary: vocabPools.primary.length,
+          middle: vocabPools.middle.length,
+          high: vocabPools.high.length,
+        },
+        activeRooms: rooms.size,
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/register') {
+      const body = await readBody(req);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      const inviteCodeInput = String(body.inviteCode || '').trim().toUpperCase();
+
+      if (!/^[a-zA-Z0-9_\u4e00-\u9fa5]{2,16}$/.test(username)) {
+        return sendJson(res, 400, { error: '道号/用户名需为 2~16 位中英文或数字' });
+      }
+      if (password.length < 4 || password.length > 32) {
+        return sendJson(res, 400, { error: '密码长度需在 4~32 位之间' });
+      }
+
+      const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+      if (existing) {
+        return sendJson(res, 409, { error: '该用户名已被占用，请更换道号' });
+      }
+
+      let inviterRow = null;
+      let inviteBonusStones = 0;
+      if (inviteCodeInput) {
+        inviterRow = db
+          .prepare('SELECT * FROM users WHERE invite_code = ?')
+          .get(inviteCodeInput);
+        if (!inviterRow) {
+          return sendJson(res, 400, { error: '无效的道友邀请码，请检查后重试' });
+        }
+        inviteBonusStones = 150;
+      }
+
+      const baseProf = body.initialProfile
+        ? { ...defaultProfile(username), ...body.initialProfile }
+        : defaultProfile(username);
+      baseProf.spiritStones = (Number(baseProf.spiritStones) || 120) + inviteBonusStones;
+      if (!baseProf.playerName || baseProf.playerName === '青云剑修') {
+        baseProf.playerName = username;
+      }
+
+      const userId = crypto.randomUUID();
+      let myInviteCode = generateCode(6);
+      while (db.prepare('SELECT id FROM users WHERE invite_code = ?').get(myInviteCode)) {
+        myInviteCode = generateCode(6);
+      }
+
+      const now = Date.now();
+      db.prepare(
+        `INSERT INTO users (id, username, password_hash, invite_code, invited_by, invited_count, profile_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`
+      ).run(
+        userId,
+        username,
+        hashPassword(password),
+        myInviteCode,
+        inviterRow ? inviterRow.username : null,
+        JSON.stringify(baseProf),
+        now,
+        now
+      );
+
+      // Reward inviter with +150 spirit stones
+      if (inviterRow) {
+        try {
+          const invProf = JSON.parse(inviterRow.profile_json);
+          invProf.spiritStones = (Number(invProf.spiritStones) || 0) + 150;
+          db.prepare(
+            `UPDATE users SET invited_count = invited_count + 1, profile_json = ?, updated_at = ? WHERE id = ?`
+          ).run(JSON.stringify(invProf), now, inviterRow.id);
+        } catch {
+          // ignore
+        }
+      }
+
+      const token = signToken({ userId, username });
+      return sendJson(res, 200, {
+        token,
+        user: {
+          id: userId,
+          username,
+          inviteCode: myInviteCode,
+          invitedCount: 0,
+          invitedBy: inviterRow ? inviterRow.username : null,
+        },
+        profile: baseProf,
+        inviteBonusStones,
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readBody(req);
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+
+      const row = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+      if (!row || !verifyPassword(password, row.password_hash)) {
+        return sendJson(res, 401, { error: '用户名或密码错误' });
+      }
+
+      const token = signToken({ userId: row.id, username: row.username });
+      return sendJson(res, 200, {
+        token,
+        user: {
+          id: row.id,
+          username: row.username,
+          inviteCode: row.invite_code,
+          invitedCount: row.invited_count,
+          invitedBy: row.invited_by,
+        },
+        profile: JSON.parse(row.profile_json),
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/profile') {
+      const row = getAuthUserFromReq(req);
+      if (!row) return sendJson(res, 401, { error: '未登录或会话已过期' });
+      return sendJson(res, 200, {
+        user: {
+          id: row.id,
+          username: row.username,
+          inviteCode: row.invite_code,
+          invitedCount: row.invited_count,
+          invitedBy: row.invited_by,
+        },
+        profile: JSON.parse(row.profile_json),
+      });
+    }
+
+    if (req.method === 'PUT' && pathname === '/api/profile/sync') {
+      const row = getAuthUserFromReq(req);
+      if (!row) return sendJson(res, 401, { error: '未登录' });
+      const body = await readBody(req);
+      if (!body.profile || typeof body.profile !== 'object') {
+        return sendJson(res, 400, { error: '存档数据无效' });
+      }
+      db.prepare('UPDATE users SET profile_json = ?, updated_at = ? WHERE id = ?').run(
+        JSON.stringify(body.profile),
+        Date.now(),
+        row.id
+      );
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/leaderboard') {
+      const rows = db.prepare('SELECT username, profile_json FROM users').all();
+      const entries = rows
+        .map((r) => {
+          try {
+            const p = JSON.parse(r.profile_json);
+            const charId = p.equippedCharacterId || 'lin_qingfeng';
+            return {
+              username: r.username,
+              playerName: p.playerName || r.username,
+              realmIndex: Number(p.realmIndex) || 0,
+              totalWins: Number(p.totalWins) || 0,
+              totalMatches: Number(p.totalMatches) || 0,
+              bestCombo: Number(p.bestCombo) || 0,
+              equippedCharacterId: charId,
+              equippedSkinId: p.equippedSkins?.[charId] || 'lin_default',
+            };
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean)
+        .sort(
+          (a, b) =>
+            b.realmIndex - a.realmIndex ||
+            b.totalWins - a.totalWins ||
+            b.bestCombo - a.bestCombo
+        )
+        .slice(0, 30);
+
+      return sendJson(res, 200, { entries });
+    }
+
+    return sendJson(res, 404, { error: '接口不存在' });
+  } catch (err) {
+    console.error('[API Error]', err);
+    return sendJson(res, 500, { error: err.message || '服务器内部错误' });
+  }
+});
+
+// ===== SOCKET.IO REAL-TIME ONLINE ROOM PK =====
+const io = new SocketIOServer(server, {
+  cors: { origin: '*' },
+});
+
+const rooms = new Map(); // roomCode -> RoomState
+let matchQueue = []; // Array<{ socketId, bookId, arenaId, player }>
+
+function buildRoomPlayer(socketId, info) {
+  const stats = computeStats(info.realmIndex, info.characterId, info.weaponId);
+  return {
+    socketId,
+    displayName: info.displayName || '青云道友',
+    characterId: info.characterId || 'lin_qingfeng',
+    skinId: info.skinId || 'lin_t1',
+    weaponId: info.weaponId || null,
+    petId: info.petId || null,
+    realmIndex: Number(info.realmIndex) || 0,
+    maxHp: stats.maxHp,
+    hp: stats.maxHp,
+    mp: 0,
+    shield: 0,
+    combo: 0,
+    baseAttack: stats.baseAttack,
+    critWindowMs: stats.critWindowMs,
+    charMeta: stats.charMeta,
+    correct: 0,
+    wrong: 0,
+    maxCombo: 0,
+    fastestMs: null,
+    wrongWords: [],
+  };
+}
+
+function serializeRoom(room) {
+  const mapP = (p) =>
+    p
+      ? {
+          socketId: p.socketId,
+          displayName: p.displayName,
+          characterId: p.characterId,
+          skinId: p.skinId,
+          weaponId: p.weaponId,
+          petId: p.petId,
+          realmIndex: p.realmIndex,
+          hp: p.hp,
+          maxHp: p.maxHp,
+          mp: p.mp,
+          shield: p.shield,
+          combo: p.combo,
+        }
+      : null;
+
+  return {
+    roomCode: room.roomCode,
+    bookId: room.bookId,
+    arenaId: room.arenaId,
+    status: room.status,
+    roundNum: room.roundNum,
+    p1: mapP(room.p1),
+    p2: mapP(room.p2),
+  };
+}
+
+function startOnlineRound(room) {
+  if (!room || room.status !== 'playing') return;
+  room.roundNum += 1;
+  const q = drawOnlineQuestion(room.bookId, room.usedIds);
+  room.currentQuestion = q;
+  room.roundStartAt = Date.now();
+  room.answers = { p1: null, p2: null };
+
+  // Strip correctIndex before sending to clients (server authoritative!)
+  io.to(room.roomCode).emit('room:question', {
+    roundNum: room.roundNum,
+    durationMs: 10000,
+    question: {
+      id: q.id,
+      mode: q.mode,
+      prompt: q.prompt,
+      subPrompt: q.subPrompt,
+      speakText: q.speakText,
+      options: q.options,
+    },
+    room: serializeRoom(room),
+  });
+
+  clearTimeout(room.roundTimer);
+  room.roundTimer = setTimeout(() => {
+    resolveOnlineRound(room);
+  }, 10200);
+}
+
+function makeOnlineStrike(attackerSide, attacker, elapsedMs, isCounter) {
+  const defenderSide = attackerSide === 'p1' ? 'p2' : 'p1';
+  const nextCombo = attacker.combo + 1;
+  const comboMult = 1 + Math.min(0.5, (nextCombo - 1) * 0.1);
+  const isUltimate = !isCounter && attacker.mp >= 100;
+  const isCrit = !isCounter && elapsedMs <= attacker.critWindowMs;
+
+  let mult = comboMult;
+  if (isCounter) mult *= 0.45;
+  else if (isUltimate) mult *= attacker.charMeta.ultMult;
+  if (isCrit) mult *= 1.35 + attacker.charMeta.critBonus;
+
+  const damage = Math.max(6, Math.round(attacker.baseAttack * mult * (0.96 + Math.random() * 0.08)));
+  const healAmount =
+    isUltimate && attacker.charMeta.healPct ? Math.round(attacker.maxHp * attacker.charMeta.healPct) : 0;
+  const shieldGained =
+    isUltimate && attacker.charMeta.shieldPct
+      ? Math.round(attacker.maxHp * attacker.charMeta.shieldPct)
+      : 0;
+
+  return {
+    attacker: attackerSide,
+    defender: defenderSide,
+    damage,
+    isCrit,
+    isUltimate,
+    isCounter,
+    armorBreak: Boolean(isUltimate && attacker.charMeta.armorBreak),
+    healAmount,
+    shieldGained,
+    skillName: isUltimate
+      ? attacker.charMeta.ultName
+      : isCounter
+        ? '化解反击'
+        : isCrit
+          ? '疾风会心斩'
+          : '灵气剑诀',
+    ultSubtitle: attacker.charMeta.ultSub,
+    mpGain: isUltimate ? 0 : isCounter ? 15 : isCrit ? 32 : 25,
+    mpSpent: isUltimate ? 100 : 0,
+    comboAfter: nextCombo,
+  };
+}
+
+function applyOnlineStrike(room, action) {
+  const atk = action.attacker === 'p1' ? room.p1 : room.p2;
+  const def = action.defender === 'p1' ? room.p1 : room.p2;
+  if (atk.hp <= 0) return false;
+
+  if (action.armorBreak || def.shield <= 0) {
+    def.hp = Math.max(0, def.hp - action.damage);
+    if (action.armorBreak) def.shield = 0;
+  } else {
+    const absorbed = Math.min(def.shield, action.damage);
+    def.shield -= absorbed;
+    def.hp = Math.max(0, def.hp - (action.damage - absorbed));
+  }
+
+  atk.hp = Math.min(atk.maxHp, atk.hp + action.healAmount);
+  atk.mp = Math.min(100, Math.max(0, atk.mp - action.mpSpent + action.mpGain));
+  atk.shield += action.shieldGained;
+  atk.combo = action.comboAfter;
+  atk.maxCombo = Math.max(atk.maxCombo, atk.combo);
+  return true;
+}
+
+function resolveOnlineRound(room) {
+  if (!room || room.status !== 'playing' || !room.currentQuestion) return;
+  clearTimeout(room.roundTimer);
+  const q = room.currentQuestion;
+  room.currentQuestion = null;
+
+  const a1 = room.answers.p1 || { optionIndex: null, elapsedMs: 10000, isCorrect: false };
+  const a2 = room.answers.p2 || { optionIndex: null, elapsedMs: 10000, isCorrect: false };
+
+  // Track stats
+  for (const [player, ans] of [
+    [room.p1, a1],
+    [room.p2, a2],
+  ]) {
+    if (ans.isCorrect) {
+      player.correct += 1;
+      if (player.fastestMs === null || ans.elapsedMs < player.fastestMs) {
+        player.fastestMs = ans.elapsedMs;
+      }
+    } else {
+      player.wrong += 1;
+      player.combo = 0;
+      if (!player.wrongWords.some((w) => w.id === q.sourceWord.id)) {
+        player.wrongWords.push(q.sourceWord);
+      }
+    }
+  }
+
+  const actions = [];
+  let bannerText = '双方招式相持，未能破招！';
+
+  if (a1.isCorrect && a2.isCorrect) {
+    if (a1.elapsedMs <= a2.elapsedMs) {
+      actions.push(makeOnlineStrike('p1', room.p1, a1.elapsedMs, false));
+      actions.push(makeOnlineStrike('p2', room.p2, a2.elapsedMs, true));
+      bannerText = `${room.p1.displayName} 先手抢攻！(${(a1.elapsedMs / 1000).toFixed(2)}s)`;
+    } else {
+      actions.push(makeOnlineStrike('p2', room.p2, a2.elapsedMs, false));
+      actions.push(makeOnlineStrike('p1', room.p1, a1.elapsedMs, true));
+      bannerText = `${room.p2.displayName} 先手抢攻！(${(a2.elapsedMs / 1000).toFixed(2)}s)`;
+    }
+  } else if (a1.isCorrect) {
+    actions.push(makeOnlineStrike('p1', room.p1, a1.elapsedMs, false));
+    bannerText = `${room.p1.displayName} 洞悉真意，一剑破敌！`;
+  } else if (a2.isCorrect) {
+    actions.push(makeOnlineStrike('p2', room.p2, a2.elapsedMs, false));
+    bannerText = `${room.p2.displayName} 洞悉真意，灵诀破敌！`;
+  }
+
+  const appliedActions = [];
+  for (const act of actions) {
+    if (applyOnlineStrike(room, act)) {
+      appliedActions.push(act);
+    }
+    if (room.p1.hp <= 0 || room.p2.hp <= 0) break;
+  }
+
+  io.to(room.roomCode).emit('room:round_result', {
+    roundNum: room.roundNum,
+    correctIndex: q.correctIndex,
+    sourceWord: q.sourceWord,
+    p1Answer: a1,
+    p2Answer: a2,
+    actions: appliedActions,
+    bannerText,
+    room: serializeRoom(room),
+  });
+
+  if (room.p1.hp <= 0 || room.p2.hp <= 0) {
+    room.status = 'ended';
+    const winner = room.p2.hp <= 0 ? 'p1' : 'p2';
+    setTimeout(() => {
+      io.to(room.roomCode).emit('room:match_over', {
+        winner,
+        totalRounds: room.roundNum,
+        stats: {
+          p1: {
+            correct: room.p1.correct,
+            wrong: room.p1.wrong,
+            maxCombo: room.p1.maxCombo,
+            fastestMs: room.p1.fastestMs,
+            wrongWords: room.p1.wrongWords,
+          },
+          p2: {
+            correct: room.p2.correct,
+            wrong: room.p2.wrong,
+            maxCombo: room.p2.maxCombo,
+            fastestMs: room.p2.fastestMs,
+            wrongWords: room.p2.wrongWords,
+          },
+        },
+        room: serializeRoom(room),
+      });
+      rooms.delete(room.roomCode);
+    }, 1700);
+  } else {
+    const delay = appliedActions.some((a) => a.isUltimate) ? 2600 : appliedActions.length > 1 ? 2200 : 1750;
+    room.nextRoundTimer = setTimeout(() => {
+      startOnlineRound(room);
+    }, delay);
+  }
+}
+
+function cleanupSocketFromRooms(socketId) {
+  matchQueue = matchQueue.filter((item) => item.socketId !== socketId);
+  for (const [code, room] of rooms.entries()) {
+    if (room.p1?.socketId === socketId || room.p2?.socketId === socketId) {
+      clearTimeout(room.roundTimer);
+      clearTimeout(room.nextRoundTimer);
+      const leaverName =
+        room.p1?.socketId === socketId ? room.p1.displayName : room.p2?.displayName || '对手';
+      io.to(code).emit('room:opponent_left', {
+        message: `${leaverName} 已离开演武场，对局结束。`,
+      });
+      rooms.delete(code);
+    }
+  }
+}
+
+io.on('connection', (socket) => {
+  socket.on('room:create', ({ bookId, arenaId, player }, cb) => {
+    cleanupSocketFromRooms(socket.id);
+    let roomCode = generateCode(6);
+    while (rooms.has(roomCode)) roomCode = generateCode(6);
+
+    const room = {
+      roomCode,
+      bookId: vocabPools[bookId]?.length ? bookId : 'primary',
+      arenaId: arenaId || 'qingyun',
+      status: 'waiting',
+      roundNum: 0,
+      p1: buildRoomPlayer(socket.id, player || {}),
+      p2: null,
+      usedIds: new Set(),
+      currentQuestion: null,
+      roundStartAt: 0,
+      answers: { p1: null, p2: null },
+      roundTimer: null,
+      nextRoundTimer: null,
+    };
+
+    rooms.set(roomCode, room);
+    socket.join(roomCode);
+    cb?.({ ok: true, roomCode, seat: 'p1', room: serializeRoom(room) });
+  });
+
+  socket.on('room:join', ({ roomCode, player }, cb) => {
+    const code = String(roomCode || '').trim().toUpperCase();
+    const room = rooms.get(code);
+    if (!room) {
+      return cb?.({ ok: false, error: '未找到该房间邀请码，请确认是否已失效' });
+    }
+    if (room.status !== 'waiting' || room.p2) {
+      return cb?.({ ok: false, error: '该演武场已满员或已开战' });
+    }
+    if (room.p1.socketId === socket.id) {
+      return cb?.({ ok: false, error: '你已在此房间中' });
+    }
+
+    room.p2 = buildRoomPlayer(socket.id, player || {});
+    room.status = 'playing';
+    socket.join(code);
+
+    cb?.({ ok: true, roomCode: code, seat: 'p2', room: serializeRoom(room) });
+    io.to(code).emit('room:ready', { room: serializeRoom(room) });
+
+    setTimeout(() => startOnlineRound(room), 1200);
+  });
+
+  socket.on('match:queue', ({ bookId, arenaId, player }, cb) => {
+    cleanupSocketFromRooms(socket.id);
+    const book = vocabPools[bookId]?.length ? bookId : 'primary';
+
+    // Look for an opponent in queue (prefer same book, else any book)
+    let idx = matchQueue.findIndex((m) => m.bookId === book && m.socketId !== socket.id);
+    if (idx === -1) {
+      idx = matchQueue.findIndex((m) => m.socketId !== socket.id);
+    }
+
+    if (idx !== -1) {
+      const peer = matchQueue.splice(idx, 1)[0];
+      const peerSocket = io.sockets.sockets.get(peer.socketId);
+      if (peerSocket) {
+        let roomCode = generateCode(6);
+        while (rooms.has(roomCode)) roomCode = generateCode(6);
+
+        const room = {
+          roomCode,
+          bookId: peer.bookId,
+          arenaId: peer.arenaId || arenaId || 'qingyun',
+          status: 'playing',
+          roundNum: 0,
+          p1: buildRoomPlayer(peer.socketId, peer.player),
+          p2: buildRoomPlayer(socket.id, player || {}),
+          usedIds: new Set(),
+          currentQuestion: null,
+          roundStartAt: 0,
+          answers: { p1: null, p2: null },
+          roundTimer: null,
+          nextRoundTimer: null,
+        };
+        rooms.set(roomCode, room);
+        peerSocket.join(roomCode);
+        socket.join(roomCode);
+
+        const ser = serializeRoom(room);
+        peerSocket.emit('match:found', { roomCode, seat: 'p1', room: ser });
+        socket.emit('match:found', { roomCode, seat: 'p2', room: ser });
+        cb?.({ ok: true, matched: true, roomCode });
+        setTimeout(() => startOnlineRound(room), 1200);
+        return;
+      }
+    }
+
+    matchQueue.push({ socketId: socket.id, bookId: book, arenaId: arenaId || 'qingyun', player });
+    cb?.({ ok: true, matched: false, queued: true });
+  });
+
+  socket.on('match:cancel', () => {
+    matchQueue = matchQueue.filter((m) => m.socketId !== socket.id);
+  });
+
+  socket.on('room:answer', ({ roomCode, roundNum, optionIndex }) => {
+    const room = rooms.get(String(roomCode || '').toUpperCase());
+    if (!room || room.status !== 'playing' || !room.currentQuestion) return;
+    if (room.roundNum !== roundNum) return;
+
+    const seat = room.p1?.socketId === socket.id ? 'p1' : room.p2?.socketId === socket.id ? 'p2' : null;
+    if (!seat || room.answers[seat]) return;
+
+    const elapsedMs = Date.now() - room.roundStartAt;
+    const isCorrect = optionIndex === room.currentQuestion.correctIndex;
+    room.answers[seat] = { optionIndex, elapsedMs, isCorrect };
+
+    socket.to(room.roomCode).emit('room:opponent_locked', { seat });
+
+    if (room.answers.p1 && room.answers.p2) {
+      resolveOnlineRound(room);
+    }
+  });
+
+  socket.on('room:leave', () => {
+    cleanupSocketFromRooms(socket.id);
+  });
+
+  socket.on('disconnect', () => {
+    cleanupSocketFromRooms(socket.id);
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`[FunStudy Server] Auth + Cloud Save + Online PK running at http://localhost:${PORT}`);
+});
