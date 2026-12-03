@@ -80,6 +80,91 @@ function buildSpellHints(word: string): { hintIndices: number[]; tileLetters: st
   };
 }
 
+export function buildEnglishQuestionForWord(
+  target: VocabWord,
+  distractorPool: VocabWord[],
+  preferredMode?: QuestionMode
+): BattleQuestion {
+  let mode: QuestionMode = preferredMode ?? 'en_to_zh';
+  if (!preferredMode) {
+    const roll = Math.random();
+    if (roll < 0.68) mode = 'en_to_zh';
+    else if (roll < 0.92) mode = 'zh_to_en';
+    else mode = 'listen_to_zh';
+  }
+
+  // Only trigger spelling execution if the target word is a clean 3..12 letter word
+  if (mode === 'spell_execute' && !/^[a-zA-Z-]{3,12}$/.test(target.word)) {
+    mode = 'en_to_zh';
+  }
+
+  if (mode === 'spell_execute') {
+    const { hintIndices, tileLetters } = buildSpellHints(target.word);
+    return {
+      id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      subjectId: 'english',
+      mode: 'spell_execute',
+      prompt: target.meaning,
+      subPrompt: `${target.pos !== 'word' ? target.pos + ' ' : ''}${target.phonetic} · 拼出完整英文触发剑诀斩杀！`,
+      speakText: target.word,
+      options: [],
+      correctIndex: 0,
+      spellAnswer: target.word.toLowerCase(),
+      spellHintIndices: hintIndices,
+      spellTileLetters: tileLetters,
+      sourceWord: target,
+    };
+  }
+
+  const distractors = pickDistractors(
+    target,
+    distractorPool.length >= 8 ? distractorPool : ALL_VOCAB_WORDS,
+    3
+  );
+  const allChoices = shuffle([target, ...distractors]);
+  const correctIndex = allChoices.findIndex((c) => c.id === target.id);
+
+  if (mode === 'zh_to_en') {
+    return {
+      id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      subjectId: 'english',
+      mode,
+      prompt: target.meaning,
+      subPrompt: `${target.pos !== 'word' ? '词性 ' + target.pos + ' · ' : ''}选出对应英文单词`,
+      speakText: target.word,
+      options: allChoices.map((c) => c.word),
+      correctIndex,
+      sourceWord: target,
+    };
+  }
+
+  if (mode === 'listen_to_zh') {
+    return {
+      id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      subjectId: 'english',
+      mode,
+      prompt: '听音辨词',
+      subPrompt: `${target.phonetic}${target.pos !== 'word' ? ` (${target.pos})` : ''}`,
+      speakText: target.word,
+      options: allChoices.map((c) => `${c.pos !== 'word' ? c.pos + ' ' : ''}${c.meaning}`),
+      correctIndex,
+      sourceWord: target,
+    };
+  }
+
+  return {
+    id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    subjectId: 'english',
+    mode: 'en_to_zh',
+    prompt: target.word,
+    subPrompt: `${target.phonetic}${target.pos !== 'word' ? '  ' + target.pos : ''}`,
+    speakText: target.word,
+    options: allChoices.map((c) => c.meaning),
+    correctIndex,
+    sourceWord: target,
+  };
+}
+
 export function createEnglishQuestionProvider(
   bookId: VocabBookId,
   customWords?: VocabWord[]
@@ -108,80 +193,7 @@ export function createEnglishQuestionProvider(
 
       const target = candidates[Math.floor(Math.random() * candidates.length)];
       usedIds.add(target.id);
-
-      let mode: QuestionMode = preferredMode ?? 'en_to_zh';
-      if (!preferredMode) {
-        const roll = Math.random();
-        if (roll < 0.68) mode = 'en_to_zh';
-        else if (roll < 0.92) mode = 'zh_to_en';
-        else mode = 'listen_to_zh';
-      }
-
-      if (mode === 'spell_execute') {
-        const { hintIndices, tileLetters } = buildSpellHints(target.word);
-        return {
-          id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          subjectId: 'english',
-          mode: 'spell_execute',
-          prompt: target.meaning,
-          subPrompt: `${target.pos !== 'word' ? target.pos + ' ' : ''}${target.phonetic} · 拼出完整英文触发剑诀斩杀！`,
-          speakText: target.word,
-          options: [],
-          correctIndex: 0,
-          spellAnswer: target.word.toLowerCase(),
-          spellHintIndices: hintIndices,
-          spellTileLetters: tileLetters,
-          sourceWord: target,
-        };
-      }
-
-      const distractors = pickDistractors(
-        target,
-        sourcePool.length >= 8 ? sourcePool : ALL_VOCAB_WORDS,
-        3
-      );
-      const allChoices = shuffle([target, ...distractors]);
-      const correctIndex = allChoices.findIndex((c) => c.id === target.id);
-
-      if (mode === 'zh_to_en') {
-        return {
-          id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          subjectId: 'english',
-          mode,
-          prompt: target.meaning,
-          subPrompt: `${target.pos !== 'word' ? '词性 ' + target.pos + ' · ' : ''}选出对应英文单词`,
-          speakText: target.word,
-          options: allChoices.map((c) => c.word),
-          correctIndex,
-          sourceWord: target,
-        };
-      }
-
-      if (mode === 'listen_to_zh') {
-        return {
-          id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          subjectId: 'english',
-          mode,
-          prompt: '听音辨词',
-          subPrompt: `${target.phonetic}${target.pos !== 'word' ? ` (${target.pos})` : ''}`,
-          speakText: target.word,
-          options: allChoices.map((c) => `${c.pos !== 'word' ? c.pos + ' ' : ''}${c.meaning}`),
-          correctIndex,
-          sourceWord: target,
-        };
-      }
-
-      return {
-        id: `${target.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        subjectId: 'english',
-        mode: 'en_to_zh',
-        prompt: target.word,
-        subPrompt: `${target.phonetic}${target.pos !== 'word' ? '  ' + target.pos : ''}`,
-        speakText: target.word,
-        options: allChoices.map((c) => c.meaning),
-        correctIndex,
-        sourceWord: target,
-      };
+      return buildEnglishQuestionForWord(target, sourcePool, preferredMode);
     },
   };
 }

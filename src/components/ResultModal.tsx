@@ -57,17 +57,38 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
               isP1Win ? 'text-amber-200' : 'text-rose-200'
             }`}
           >
-            {summary.mode === 'local_pvp'
-              ? isP1Win
-                ? '1P 剑压群雄 · 胜！'
-                : '2P 技高一筹 · 胜！'
-              : isP1Win
-                ? '大获全胜 · 词剑破敌'
-                : '惜败收剑 · 勤修再战'}
+            {summary.campaignInfo
+              ? summary.campaignInfo.cleared
+                ? `第 ${summary.campaignInfo.unit} 关 · 完美通关！`
+                : `第 ${summary.campaignInfo.unit} 关 · 闯关失手`
+              : summary.mode === 'local_pvp'
+                ? isP1Win
+                  ? '1P 剑压群雄 · 胜！'
+                  : '2P 技高一筹 · 胜！'
+                : isP1Win
+                  ? '大获全胜 · 词剑破敌'
+                  : '惜败收剑 · 勤修再战'}
           </h2>
           <p className="text-xs text-slate-300 mt-1">
             对手：{summary.opponentName}（{summary.opponentRealm}） · 共历 {summary.totalRounds} 回合
           </p>
+
+          {summary.campaignInfo && (
+            <div
+              className={`mt-3 inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold shadow-lg ${
+                summary.campaignInfo.cleared
+                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950'
+                  : 'bg-amber-500/25 border border-amber-400/70 text-amber-200'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              {summary.campaignInfo.cleared
+                ? summary.campaignInfo.nextUnitUnlocked
+                  ? `全关 ${summary.campaignInfo.totalWords} 词全部答对！已解锁【第 ${summary.campaignInfo.nextUnitUnlocked} 关】！`
+                  : `全卷终关 ${summary.campaignInfo.totalWords} 词全部答对，登峰造极！`
+                : `📍 已记录错题断点：下次进入将从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1}/${summary.campaignInfo.totalWords} 题「${summary.campaignInfo.failedWord}」继续闯关！`}
+            </div>
+          )}
 
           {summary.brokeThroughTo && (
             <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 font-extrabold text-sm shadow-lg animate-bounce">
@@ -217,7 +238,14 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
               onClick={onRematch}
               className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4" /> 再战一局
+              <RotateCcw className="w-4 h-4" />
+              {summary.campaignInfo
+                ? summary.campaignInfo.cleared && summary.campaignInfo.nextUnitUnlocked
+                  ? `挑战第 ${summary.campaignInfo.nextUnitUnlocked} 关`
+                  : !summary.campaignInfo.cleared
+                    ? `从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1} 题继续闯关`
+                    : '重刷本关'
+                : '再战一局'}
             </button>
           </div>
         </div>

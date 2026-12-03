@@ -259,6 +259,29 @@ export interface BreakthroughInfo {
   unlockNote?: string;
 }
 
+export interface EnglishCampaignCheckpoint {
+  resumeIndex: number;
+  failedWord: string;
+  failedMeaning: string;
+  totalWords: number;
+}
+
+export interface EnglishCampaignBookProgress {
+  /** 1-based highest unlocked unit (starts at 1; clearing unit N unlocks N+1) */
+  unlockedUnit: number;
+  /** List of 1-based unit numbers cleared with 100% accuracy */
+  clearedUnits: number[];
+  /** Saved failure checkpoints keyed by 1-based unit number */
+  checkpoints: Record<number, EnglishCampaignCheckpoint>;
+}
+
+export interface CampaignStageConfig {
+  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unit: number;
+  startIndex: number;
+  maxUnits: number;
+}
+
 export interface MatchSummary {
   mode: BattleMode;
   winner: 'p1' | 'p2';
@@ -275,6 +298,18 @@ export interface MatchSummary {
   wrongReviewsThisMatch?: WrongQuestionReview[];
   opponentName: string;
   opponentRealm: string;
+  /** English Unit Campaign stage completion / failure checkpoint info */
+  campaignInfo?: {
+    bookId: Exclude<VocabBookId, 'wrong_words'>;
+    unit: number;
+    maxUnits: number;
+    totalWords: number;
+    cleared: boolean;
+    nextUnitUnlocked?: number;
+    resumeIndex?: number;
+    failedWord?: string;
+    failedMeaning?: string;
+  };
   /** Detailed split stats for Local 2P PK */
   localPvpDetails?: {
     questionCount: PvpQuestionCount;

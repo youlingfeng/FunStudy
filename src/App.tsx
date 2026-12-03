@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal';
 import { BattleArena } from './components/BattleArena';
 import { BreakthroughCelebration } from './components/BreakthroughCelebration';
+import { EnglishCampaignModal } from './components/EnglishCampaignModal';
 import { HomeLobby } from './components/HomeLobby';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LocalPvpArena } from './components/LocalPvpArena';
@@ -13,7 +14,7 @@ import { WrongWordTomb } from './components/WrongWordTomb';
 import { getCharacterById } from './data/characters';
 import { getSkinById } from './data/skins';
 import { useGameStore } from './store/useGameStore';
-import type { BattleMode, MatchSummary, VocabBookId } from './types/game';
+import type { BattleMode, CampaignStageConfig, MatchSummary, VocabBookId } from './types/game';
 
 type Screen = 'home' | 'battle' | 'local_pvp' | 'online_pk' | 'wardrobe' | 'wrong_words';
 
@@ -36,6 +37,8 @@ export const App: React.FC = () => {
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showCampaignModal, setShowCampaignModal] = useState(false);
+  const [activeCampaignConfig, setActiveCampaignConfig] = useState<CampaignStageConfig | null>(null);
   const [urlInviteCode, setUrlInviteCode] = useState('');
   const [urlRoomCode, setUrlRoomCode] = useState('');
 
@@ -46,17 +49,28 @@ export const App: React.FC = () => {
     if (invite) {
       setUrlInviteCode(invite.toUpperCase());
       setShowAuthModal(true);
+      window.history.replaceState({}, '', window.location.pathname);
     } else if (room) {
       setUrlRoomCode(room.toUpperCase());
       setScreen('online_pk');
+      window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
-  const launchBattle = (mode: BattleMode, bookOverride?: VocabBookId) => {
+  const launchBattle = (
+    mode: BattleMode,
+    bookOverride?: VocabBookId,
+    campaignOverride?: CampaignStageConfig | null
+  ) => {
     setActiveBattleMode(mode);
-    setActiveBookId(bookOverride ?? (mode === 'demon_trial' ? 'wrong_words' : selectedBook));
+    setActiveBookId(
+      bookOverride ??
+        (campaignOverride ? campaignOverride.bookId : mode === 'demon_trial' ? 'wrong_words' : selectedBook)
+    );
+    setActiveCampaignConfig(campaignOverride ?? null);
     setMatchSummary(null);
     setShowBreakthrough(false);
+    setShowCampaignModal(false);
     setBattleKey((k) => k + 1);
     setScreen(mode === 'local_pvp' ? 'local_pvp' : 'battle');
   };
@@ -75,7 +89,13 @@ export const App: React.FC = () => {
     <>
       {screen === 'home' && (
         <HomeLobby
-          onStartBattle={(mode) => launchBattle(mode)}
+          onStartBattle={(mode) => {
+            if (mode === 'ai' && selectedSubject === 'english') {
+              setShowCampaignModal(true);
+            } else {
+              launchBattle(mode);
+            }
+          }}
           onOpenOnlinePk={() => {
             setUrlRoomCode('');
             setMatchSummary(null);
@@ -101,13 +121,15 @@ export const App: React.FC = () => {
         <BattleArena
           key={battleKey}
           mode={activeBattleMode}
-          subjectId={activeBookId === 'wrong_words' ? 'english' : selectedSubject}
+          subjectId={activeBookId === 'wrong_words' || activeCampaignConfig ? 'english' : selectedSubject}
           bookId={activeBookId}
           mathGradeId={selectedMathGrade}
           arenaId={selectedArena}
+          campaignConfig={activeCampaignConfig}
           onExit={() => {
             setMatchSummary(null);
             setShowBreakthrough(false);
+            setActiveCampaignConfig(null);
             setScreen('home');
           }}
           onFinish={handleBattleFinish}
@@ -155,6 +177,14 @@ export const App: React.FC = () => {
 
       {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
 
+      {showCampaignModal && (
+        <EnglishCampaignModal
+          initialBook={selectedBook}
+          onStartStage={(cfg) => launchBattle('ai', cfg.bookId, cfg)}
+          onClose={() => setShowCampaignModal(false)}
+        />
+      )}
+
       {/* Tribulation Breakthrough / Cultivation Surge Cinematic */}
       {matchSummary?.breakthroughInfo && showBreakthrough && (
         <BreakthroughCelebration
@@ -185,12 +215,37 @@ export const App: React.FC = () => {
               setMatchSummary(null);
               setBattleKey((k) => k + 1);
               setScreen('online_pk');
+            } else if (matchSummary.campaignInfo) {
+              const ci = matchSummary.campaignInfo;
+              if (ci.cleared && ci.nextUnitUnlocked) {
+                launchBattle('ai', ci.bookId, {
+                  bookId: ci.bookId,
+                  unit: ci.nextUnitUnlocked,
+                  startIndex: 0,
+                  maxUnits: ci.maxUnits,
+                });
+              } else if (!ci.cleared) {
+                launchBattle('ai', ci.bookId, {
+                  bookId: ci.bookId,
+                  unit: ci.unit,
+                  startIndex: ci.resumeIndex ?? 0,
+                  maxUnits: ci.maxUnits,
+                });
+              } else {
+                launchBattle('ai', ci.bookId, {
+                  bookId: ci.bookId,
+                  unit: ci.unit,
+                  startIndex: 0,
+                  maxUnits: ci.maxUnits,
+                });
+              }
             } else {
               launchBattle(activeBattleMode, activeBookId);
             }
           }}
           onHome={() => {
             setMatchSummary(null);
+            setActiveCampaignConfig(null);
             setScreen('home');
           }}
         />

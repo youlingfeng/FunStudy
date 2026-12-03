@@ -10,6 +10,8 @@ import { soundEngine } from '../engines/soundEngine';
 import type {
   ArenaId,
   AuthUser,
+  EnglishCampaignBookProgress,
+  EnglishCampaignCheckpoint,
   MathGradeId,
   PvpQuestionCount,
   QuestionPreference,
@@ -18,6 +20,16 @@ import type {
   VocabWord,
   WrongWordRecord,
 } from '../types/game';
+
+type CoreBookId = Exclude<VocabBookId, 'wrong_words'>;
+
+function createDefaultCampaign(): Record<CoreBookId, EnglishCampaignBookProgress> {
+  return {
+    primary: { unlockedUnit: 1, clearedUnits: [], checkpoints: {} },
+    middle: { unlockedUnit: 1, clearedUnits: [], checkpoints: {} },
+    high: { unlockedUnit: 1, clearedUnits: [], checkpoints: {} },
+  };
+}
 
 interface GameState {
   playerName: string;
@@ -51,6 +63,7 @@ interface GameState {
   p2CharacterId: string;
   pvpQuestionCount: PvpQuestionCount;
   wrongWords: Record<string, WrongWordRecord>;
+  englishCampaign: Record<CoreBookId, EnglishCampaignBookProgress>;
   purchasePolicyV2?: boolean;
 
   authToken: string | null;
@@ -83,6 +96,10 @@ interface GameState {
   recordWrongWord: (word: VocabWord, wrongAnswer?: string) => void;
   recordDemonTrialCorrect: (wordId: string) => boolean;
   removeWrongWord: (wordId: string) => void;
+
+  saveCampaignCheckpoint: (bookId: CoreBookId, unit: number, cp: EnglishCampaignCheckpoint) => void;
+  clearCampaignUnit: (bookId: CoreBookId, unit: number, maxUnits: number) => number;
+  resetCampaignCheckpoint: (bookId: CoreBookId, unit: number) => void;
 
   applyMatchRewards: (params: {
     won: boolean;
@@ -152,6 +169,7 @@ export const useGameStore = create<GameState>()(
       p2CharacterId: 'su_hongxiu',
       pvpQuestionCount: 15,
       wrongWords: {},
+      englishCampaign: createDefaultCampaign(),
       purchasePolicyV2: true,
 
       authToken: null,
@@ -335,6 +353,71 @@ export const useGameStore = create<GameState>()(
         scheduleCloudSync(get);
       },
 
+      saveCampaignCheckpoint: (bookId, unit, cp) => {
+        set((s) => {
+          const base = s.englishCampaign ?? createDefaultCampaign();
+          const bookProg = base[bookId] ?? { unlockedUnit: 1, clearedUnits: [], checkpoints: {} };
+          return {
+            englishCampaign: {
+              ...base,
+              [bookId]: {
+                ...bookProg,
+                checkpoints: {
+                  ...bookProg.checkpoints,
+                  [unit]: cp,
+                },
+              },
+            },
+          };
+        });
+        scheduleCloudSync(get);
+      },
+
+      clearCampaignUnit: (bookId, unit, maxUnits) => {
+        let nextUnlocked = unit;
+        set((s) => {
+          const base = s.englishCampaign ?? createDefaultCampaign();
+          const bookProg = base[bookId] ?? { unlockedUnit: 1, clearedUnits: [], checkpoints: {} };
+          const nextCheckpoints = { ...bookProg.checkpoints };
+          delete nextCheckpoints[unit];
+          const clearedUnits = bookProg.clearedUnits.includes(unit)
+            ? bookProg.clearedUnits
+            : [...bookProg.clearedUnits, unit].sort((a, b) => a - b);
+          nextUnlocked = Math.min(maxUnits, Math.max(bookProg.unlockedUnit, unit + 1));
+          return {
+            englishCampaign: {
+              ...base,
+              [bookId]: {
+                unlockedUnit: nextUnlocked,
+                clearedUnits,
+                checkpoints: nextCheckpoints,
+              },
+            },
+          };
+        });
+        scheduleCloudSync(get);
+        return nextUnlocked;
+      },
+
+      resetCampaignCheckpoint: (bookId, unit) => {
+        set((s) => {
+          const base = s.englishCampaign ?? createDefaultCampaign();
+          const bookProg = base[bookId] ?? { unlockedUnit: 1, clearedUnits: [], checkpoints: {} };
+          const nextCheckpoints = { ...bookProg.checkpoints };
+          delete nextCheckpoints[unit];
+          return {
+            englishCampaign: {
+              ...base,
+              [bookId]: {
+                ...bookProg,
+                checkpoints: nextCheckpoints,
+              },
+            },
+          };
+        });
+        scheduleCloudSync(get);
+      },
+
       canAttemptTribulation: () => {
         const s = get();
         const realm = getRealmByIndex(s.realmIndex);
@@ -406,6 +489,7 @@ export const useGameStore = create<GameState>()(
           ownedPets: s.ownedPets,
           equippedPetId: s.equippedPetId,
           wrongWords: s.wrongWords,
+          englishCampaign: s.englishCampaign,
         };
       },
 
@@ -450,6 +534,9 @@ export const useGameStore = create<GameState>()(
                   equippedPetId:
                     profile.equippedPetId !== undefined ? profile.equippedPetId : s.equippedPetId,
                   wrongWords: profile.wrongWords || s.wrongWords,
+                  englishCampaign: profile.englishCampaign
+                    ? { ...createDefaultCampaign(), ...profile.englishCampaign }
+                    : s.englishCampaign,
                 }
               : {}),
           };
@@ -518,6 +605,23 @@ export const useGameStore = create<GameState>()(
           }
           if (state.equippedPetId && !state.ownedPets.includes(state.equippedPetId)) {
             state.equippedPetId = null;
+          }
+          if (!state.englishCampaign) {
+            state.englishCampaign = createDefaultCampaign();
+          } else {
+            const def = createDefaultCampaign();
+            (['primary', 'middle', 'high'] as const).forEach((b) => {
+              if (!state.englishCampaign[b]) {
+                state.englishCampaign[b] = def[b];
+              } else {
+                state.englishCampaign[b].unlockedUnit = Math.max(
+                  1,
+                  state.englishCampaign[b].unlockedUnit || 1
+                );
+                state.englishCampaign[b].clearedUnits = state.englishCampaign[b].clearedUnits || [];
+                state.englishCampaign[b].checkpoints = state.englishCampaign[b].checkpoints || {};
+              }
+            });
           }
         }
       },

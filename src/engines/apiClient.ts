@@ -1,4 +1,10 @@
-import type { AuthUser, LeaderboardEntry, WrongWordRecord } from '../types/game';
+import type {
+  AuthUser,
+  EnglishCampaignBookProgress,
+  LeaderboardEntry,
+  VocabBookId,
+  WrongWordRecord,
+} from '../types/game';
 
 export interface CloudProfilePayload {
   playerName: string;
@@ -17,6 +23,7 @@ export interface CloudProfilePayload {
   ownedPets?: string[];
   equippedPetId?: string | null;
   wrongWords: Record<string, WrongWordRecord>;
+  englishCampaign?: Record<Exclude<VocabBookId, 'wrong_words'>, EnglishCampaignBookProgress>;
 }
 
 export interface AuthResponse {

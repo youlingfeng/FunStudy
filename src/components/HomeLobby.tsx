@@ -79,6 +79,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     pvpQuestionCount,
     setPvpQuestionCount,
     wrongWords,
+    englishCampaign,
     authUser,
     muted,
     toggleMute,
@@ -608,26 +609,47 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Single Player AI Duel */}
+              {/* Single Player AI Duel / English Unit Campaign */}
               <button
                 onClick={() => {
                   soundEngine.playSlash(false);
                   onStartBattle('ai');
                 }}
-                className="rounded-2xl p-4 bg-gradient-to-br from-cyan-500 via-blue-600 to-indigo-700 hover:brightness-110 text-left shadow-lg transition cursor-pointer flex flex-col justify-between"
+                className="rounded-2xl p-4 bg-gradient-to-br from-cyan-500 via-blue-600 to-indigo-700 hover:brightness-110 text-left shadow-lg transition cursor-pointer flex flex-col justify-between overflow-hidden min-w-0"
               >
                 <div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold mb-1.5">
-                    <Swords className="w-3 h-3" /> 修炼升级
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold mb-1.5 whitespace-nowrap">
+                    <Swords className="w-3 h-3 shrink-0" />
+                    {selectedSubject === 'english' ? '单元闯关 · 全对通关' : '修炼升级'}
                   </span>
                   <div className="font-calligraphy text-2xl text-white tracking-wider">
                     单人问道闯关
                   </div>
-                  <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
-                    人机 AI 实战 + 拼写斩杀，快速积累修为与灵石。
-                  </p>
+                  {selectedSubject === 'english' ? (
+                    (() => {
+                      const prog = englishCampaign?.[selectedBook] ?? {
+                        unlockedUnit: 1,
+                        clearedUnits: [],
+                        checkpoints: {},
+                      };
+                      const cp = prog.checkpoints[prog.unlockedUnit];
+                      return (
+                        <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
+                          {cp
+                            ? `当前第 ${prog.unlockedUnit} 关（断点：第 ${cp.resumeIndex + 1}/${cp.totalWords} 题「${cp.failedWord}」），答错自动续闯！`
+                            : `一单元一关由低到高，当前已解锁第 ${prog.unlockedUnit} 关（已通关 ${prog.clearedUnits.length} 关）。`}
+                        </p>
+                      );
+                    })()
+                  ) : (
+                    <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
+                      人机 AI 实战 + 心算斩杀，快速积累修为与灵石。
+                    </p>
+                  )}
                 </div>
-                <div className="mt-3 text-xs font-extrabold text-white/95">立即出剑 →</div>
+                <div className="mt-3 text-xs font-extrabold text-white/95">
+                  {selectedSubject === 'english' ? '选择关卡出剑 →' : '立即出剑 →'}
+                </div>
               </button>
 
               {/* Online Room Invite PK */}
@@ -636,11 +658,11 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   soundEngine.playSlash(true);
                   onOpenOnlinePk();
                 }}
-                className="rounded-2xl p-4 bg-gradient-to-br from-amber-500 via-orange-600 to-rose-600 hover:brightness-110 text-left shadow-[0_10px_28px_rgba(249,115,22,0.28)] transition cursor-pointer flex flex-col justify-between"
+                className="rounded-2xl p-4 bg-gradient-to-br from-amber-500 via-orange-600 to-rose-600 hover:brightness-110 text-left shadow-[0_10px_28px_rgba(249,115,22,0.28)] transition cursor-pointer flex flex-col justify-between overflow-hidden min-w-0"
               >
                 <div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/30 text-amber-100 text-[10px] font-bold mb-1.5">
-                    <Globe className="w-3 h-3" /> 联机真人 PK
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/30 text-amber-100 text-[10px] font-bold mb-1.5 whitespace-nowrap">
+                    <Globe className="w-3 h-3 shrink-0" /> 联机真人 PK
                   </span>
                   <div className="font-calligraphy text-2xl text-white tracking-wider">
                     好友房间约战
@@ -652,44 +674,43 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 <div className="mt-3 text-xs font-extrabold text-white">进入联机厅 →</div>
               </button>
 
-              {/* Local 2P Split PK with Question Count Selector */}
-              <div className="rounded-2xl p-3.5 bg-gradient-to-br from-purple-700/90 via-fuchsia-800/80 to-slate-900 border border-purple-400/40 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-purple-100 text-[10px] font-bold">
-                      <Users className="w-3 h-3" /> 极速同屏
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <select
-                        value={pvpQuestionCount}
-                        onChange={(e) => setPvpQuestionCount(Number(e.target.value) as PvpQuestionCount)}
-                        title="选择本局题量（自动分配血量）"
-                        className="text-[10px] rounded bg-slate-950/85 border border-amber-300/40 px-1.5 py-0.5 text-amber-200 font-bold outline-none cursor-pointer"
-                      >
-                        <option value={10}>10题(200血)</option>
-                        <option value={15}>15题(300血)</option>
-                        <option value={20}>20题(400血)</option>
-                        <option value={30}>30题(600血)</option>
-                      </select>
-                      <select
-                        value={p2CharacterId}
-                        onChange={(e) => setP2Character(e.target.value)}
-                        className="text-[10px] rounded bg-slate-950/80 border border-white/20 px-1.5 py-0.5 text-purple-100 outline-none cursor-pointer"
-                      >
-                        {CHARACTERS.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            2P:{c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+              {/* Local 2P Split PK with Question Count Selector (Clean Non-Overflow Layout!) */}
+              <div className="rounded-2xl p-4 bg-gradient-to-br from-purple-700/90 via-fuchsia-800/80 to-slate-900 border border-purple-400/40 flex flex-col justify-between overflow-hidden min-w-0">
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-purple-100 text-[10px] font-bold mb-1.5 whitespace-nowrap">
+                    <Users className="w-3 h-3 shrink-0" /> 极速同屏
+                  </span>
                   <div className="font-calligraphy text-2xl text-white tracking-wider">
                     同屏双雄论剑
                   </div>
-                  <p className="text-[10px] text-purple-100/85 mt-1">
+                  <p className="text-[10px] text-purple-100/85 mt-1 leading-snug">
                     独立随机零等待 · 6连击爆2x大招！1P(ASDF) vs 2P(JKL;)
                   </p>
+                  <div className="grid grid-cols-2 gap-1.5 mt-2">
+                    <select
+                      value={pvpQuestionCount}
+                      onChange={(e) => setPvpQuestionCount(Number(e.target.value) as PvpQuestionCount)}
+                      title="选择本局题量（自动分配血量）"
+                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/85 border border-amber-300/40 px-1.5 py-1 text-amber-200 font-bold outline-none cursor-pointer"
+                    >
+                      <option value={10}>10题(200血)</option>
+                      <option value={15}>15题(300血)</option>
+                      <option value={20}>20题(400血)</option>
+                      <option value={30}>30题(600血)</option>
+                    </select>
+                    <select
+                      value={p2CharacterId}
+                      onChange={(e) => setP2Character(e.target.value)}
+                      title="选择 2P 出战门派"
+                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/80 border border-white/20 px-1.5 py-1 text-purple-100 outline-none cursor-pointer"
+                    >
+                      {CHARACTERS.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          2P:{c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <button
                   onClick={() => {

@@ -117,7 +117,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     'menu'
   );
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
-  const [joinInput, setJoinInput] = useState(initialRoomCode.toUpperCase());
+  const [joinInput, setJoinInput] = useState(
+    initialRoomCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
+  );
+  const [joinInputUnlocked, setJoinInputUnlocked] = useState(false);
   const [mySeat, setMySeat] = useState<'p1' | 'p2'>('p1');
   const [room, setRoom] = useState<SerializedRoom | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -758,14 +761,46 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                   <p className="text-xs text-slate-400 mt-1.5">
                     输入好友发来的 6 位房间邀请码，秒速入阵应战。
                   </p>
-                  <input
-                    value={joinInput}
-                    onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
-                    onKeyDown={(e) => e.key === 'Enter' && handleJoinRoom()}
-                    placeholder="输入 6 位房间码"
-                    maxLength={8}
-                    className="mt-3 w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 font-mono text-center text-lg uppercase tracking-[0.2em] text-cyan-200 outline-none"
-                  />
+                  <div className="relative mt-3">
+                    <input
+                      type="text"
+                      name="arena_room_pin_entry"
+                      autoComplete="off"
+                      aria-autocomplete="none"
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
+                      readOnly={!joinInputUnlocked}
+                      onFocus={() => setJoinInputUnlocked(true)}
+                      onPointerDown={() => setJoinInputUnlocked(true)}
+                      value={joinInput}
+                      onChange={(e) =>
+                        setJoinInput(
+                          e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
+                        )
+                      }
+                      onKeyDown={(e) => e.key === 'Enter' && handleJoinRoom()}
+                      placeholder="输入 6 位房间码"
+                      maxLength={6}
+                      className="w-full px-3.5 py-2.5 pr-9 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 font-mono text-center text-lg uppercase tracking-[0.2em] text-cyan-200 outline-none"
+                    />
+                    {joinInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJoinInput('');
+                          setJoinInputUnlocked(true);
+                        }}
+                        title="清空房间码"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs flex items-center justify-center cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <button
                   disabled={!connected || joinInput.trim().length < 4}

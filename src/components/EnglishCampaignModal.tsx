@@ -1,0 +1,269 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Flag,
+  Lock,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
+import { VOCAB_BOOKS } from '../data/vocab';
+import { soundEngine } from '../engines/soundEngine';
+import { loadVocabManifest } from '../engines/vocabLoader';
+import { useGameStore } from '../store/useGameStore';
+import type { CampaignStageConfig, VocabBookId, VocabManifest } from '../types/game';
+
+type CoreBookId = Exclude<VocabBookId, 'wrong_words'>;
+
+interface EnglishCampaignModalProps {
+  initialBook: CoreBookId;
+  onStartStage: (config: CampaignStageConfig) => void;
+  onClose: () => void;
+}
+
+const DEFAULT_UNITS: Record<CoreBookId, number> = {
+  primary: 14,
+  middle: 39,
+  high: 74,
+};
+
+export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
+  initialBook,
+  onStartStage,
+  onClose,
+}) => {
+  const { englishCampaign, setSelectedBook, resetCampaignCheckpoint } = useGameStore();
+  const [activeBook, setActiveBook] = useState<CoreBookId>(initialBook);
+  const [manifest, setManifest] = useState<VocabManifest | null>(null);
+
+  useEffect(() => {
+    loadVocabManifest().then((m) => {
+      if (m) setManifest(m);
+    });
+  }, []);
+
+  const maxUnits = manifest?.books[activeBook]?.units ?? DEFAULT_UNITS[activeBook];
+  const totalWordsInBook = manifest?.books[activeBook]?.count ?? maxUnits * 50;
+  const bookProgress = englishCampaign?.[activeBook] ?? {
+    unlockedUnit: 1,
+    clearedUnits: [],
+    checkpoints: {},
+  };
+
+  const currentStage = Math.min(maxUnits, Math.max(1, bookProgress.unlockedUnit));
+  const currentCheckpoint = bookProgress.checkpoints[currentStage];
+  const clearedSet = new Set(bookProgress.clearedUnits);
+
+  const handleBookSwitch = (bookId: CoreBookId) => {
+    soundEngine.playClick();
+    setActiveBook(bookId);
+    setSelectedBook(bookId);
+  };
+
+  const launchUnit = (unit: number, startIndex: number) => {
+    soundEngine.playSlash(false);
+    setSelectedBook(activeBook);
+    onStartStage({
+      bookId: activeBook,
+      unit,
+      startIndex,
+      maxUnits,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-3 md:p-6 overflow-y-auto">
+      <div className="w-full max-w-4xl rounded-3xl border border-cyan-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 shadow-[0_0_70px_rgba(34,211,238,0.22)] overflow-hidden my-auto">
+        {/* Header */}
+        <div className="px-5 md:px-6 py-4 border-b border-white/10 bg-gradient-to-r from-cyan-500/20 via-blue-600/15 to-indigo-600/20 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-calligraphy text-3xl text-cyan-200 tracking-wider flex items-center gap-2">
+              <Swords className="w-6 h-6 text-cyan-300" />
+              英语单人问道 · 单元闯关图
+            </h2>
+            <p className="text-xs text-slate-300 mt-0.5">
+              一单元为一关，由低到高逐关解锁 · 本关全部答对即可通关 · 闯关失败自动记录错题断点，下次从错题处继续！
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 cursor-pointer shrink-0"
+            title="关闭"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {/* Book Tabs (Low -> High) */}
+          <div className="grid grid-cols-3 gap-2.5">
+            {VOCAB_BOOKS.map((book) => {
+              const prog = englishCampaign?.[book.id] ?? {
+                unlockedUnit: 1,
+                clearedUnits: [],
+                checkpoints: {},
+              };
+              const uCount = manifest?.books[book.id]?.units ?? DEFAULT_UNITS[book.id];
+              const active = activeBook === book.id;
+              return (
+                <button
+                  key={book.id}
+                  onClick={() => handleBookSwitch(book.id)}
+                  className={`rounded-xl p-3 border text-left transition cursor-pointer ${
+                    active
+                      ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.18)]'
+                      : 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-gradient-to-r ${book.color} text-slate-950`}
+                    >
+                      {book.tag}
+                    </span>
+                    <span className="text-[11px] font-mono text-emerald-300 font-bold">
+                      {prog.clearedUnits.length}/{uCount} 关
+                    </span>
+                  </div>
+                  <div className="font-serif-sc font-bold text-sm text-white mt-1.5">
+                    {book.name}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">
+                    当前解锁至第 {Math.min(uCount, prog.unlockedUnit)} 关
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Primary Quick-Launch Banner for Current Stage / Breakpoint Resume */}
+          <div className="rounded-2xl p-4 bg-gradient-to-r from-cyan-950/80 via-slate-900 to-indigo-950/80 border border-cyan-400/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/50 text-cyan-200 text-xs font-extrabold">
+                  <Flag className="w-3.5 h-3.5" /> 当前主线：第 {currentStage} 关
+                </span>
+                <span className="text-xs text-slate-400 font-mono">
+                  本卷总计 {maxUnits} 关 · {totalWordsInBook} 词
+                </span>
+              </div>
+
+              {currentCheckpoint ? (
+                <div className="text-xs text-amber-200 flex flex-wrap items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    已保存上次错题断点：第{' '}
+                    <strong className="font-mono text-white">
+                      {currentCheckpoint.resumeIndex + 1} / {currentCheckpoint.totalWords}
+                    </strong>{' '}
+                    题「<strong className="text-amber-300">{currentCheckpoint.failedWord}</strong>」
+                    （{currentCheckpoint.failedMeaning}）
+                  </span>
+                </div>
+              ) : (
+                <div className="text-xs text-slate-300">
+                  全部答对本单元单词即可斩杀守关妖将，解锁第 {Math.min(maxUnits, currentStage + 1)} 关！
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {currentCheckpoint && (
+                <button
+                  onClick={() => {
+                    soundEngine.playClick();
+                    resetCampaignCheckpoint(activeBook, currentStage);
+                    launchUnit(currentStage, 0);
+                  }}
+                  className="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  title="放弃断点，从本关第 1 题重新挑战"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> 从头重闯
+                </button>
+              )}
+              <button
+                onClick={() => launchUnit(currentStage, currentCheckpoint?.resumeIndex ?? 0)}
+                className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                {currentCheckpoint
+                  ? `从第 ${currentCheckpoint.resumeIndex + 1} 题继续闯关`
+                  : `开启第 ${currentStage} 关`}
+              </button>
+            </div>
+          </div>
+
+          {/* All Unit Stages Grid (Low -> High) */}
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+              <span className="flex items-center gap-1.5 font-medium text-slate-300">
+                <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+                选择关卡（从第 1 关至第 {maxUnits} 关由低到高）
+              </span>
+              <span>已通关 {bookProgress.clearedUnits.length} / {maxUnits} 关</span>
+            </div>
+
+            <div className="max-h-[310px] overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 pr-1">
+              {Array.from({ length: maxUnits }, (_, i) => {
+                const unitNum = i + 1;
+                const isCleared = clearedSet.has(unitNum);
+                const isUnlocked = unitNum <= bookProgress.unlockedUnit || isCleared;
+                const cp = bookProgress.checkpoints[unitNum];
+                const isCurrent = unitNum === currentStage;
+
+                return (
+                  <button
+                    key={unitNum}
+                    disabled={!isUnlocked}
+                    onClick={() => launchUnit(unitNum, cp?.resumeIndex ?? 0)}
+                    className={`relative rounded-xl p-3 border text-left transition flex flex-col justify-between gap-1.5 ${
+                      !isUnlocked
+                        ? 'bg-slate-950/60 border-slate-800/80 text-slate-500 opacity-60 cursor-not-allowed'
+                        : cp
+                          ? 'bg-amber-500/15 border-amber-400/70 hover:bg-amber-500/25 cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.18)]'
+                          : isCleared
+                            ? 'bg-emerald-500/12 border-emerald-400/50 hover:bg-emerald-500/20 cursor-pointer'
+                            : isCurrent
+                              ? 'bg-cyan-500/20 border-cyan-400 hover:bg-cyan-500/30 cursor-pointer shadow-[0_0_18px_rgba(34,211,238,0.22)]'
+                              : 'bg-slate-900 border-slate-700 hover:border-cyan-400 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-serif-sc font-bold text-sm text-white">
+                        第 {unitNum} 关
+                      </span>
+                      {!isUnlocked ? (
+                        <Lock className="w-3.5 h-3.5 text-slate-500" />
+                      ) : isCleared ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Swords className="w-3.5 h-3.5 text-cyan-300" />
+                      )}
+                    </div>
+
+                    <div className="text-[10px] font-medium">
+                      {!isUnlocked ? (
+                        <span className="text-slate-500">通关第 {unitNum - 1} 关解锁</span>
+                      ) : cp ? (
+                        <span className="text-amber-300 font-bold block truncate">
+                          📍 断点 {cp.resumeIndex + 1}/{cp.totalWords} · {cp.failedWord}
+                        </span>
+                      ) : isCleared ? (
+                        <span className="text-emerald-300">✓ 已完美通关（可重刷）</span>
+                      ) : (
+                        <span className="text-cyan-200">Unit {unitNum} · 全对通关</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
