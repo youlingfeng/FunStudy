@@ -16,7 +16,7 @@ export type QuestionPreference = 'choice_only' | 'execute_spell' | 'pure_spell';
 
 export type BattleMode = 'ai' | 'local_pvp' | 'tribulation' | 'demon_trial' | 'online_pvp';
 
-export type ArenaId = 'qingyun' | 'bamboo' | 'thunder';
+export type ArenaId = 'qingyun' | 'bamboo' | 'thunder' | 'xinmo';
 
 export type ElementType = 'sword' | 'flame' | 'thunder' | 'ice' | 'ink' | 'wind' | 'nature' | 'chaos';
 
@@ -94,16 +94,34 @@ export interface RealmStage {
   index: number;
   majorIndex: number;
   majorName: string;
-  subName: '初期' | '中期' | '后期';
+  subIndex: number;
+  subCount: number;
+  subName: string;
   fullName: string;
   title: string;
   requiredExp: number;
   maxHp: number;
   baseAttack: number;
   critWindowMs: number;
+  /** Minimum questions required to clear 应劫而升 at this realm (always >= 20, rising with difficulty) */
+  tribulationQuestionCount: number;
+  /** Answer timer seconds per question in 应劫而升 (scales from relaxed to intense) */
+  tribulationTimeLimitSec: number;
   color: string;
   badgeGradient: string;
   unlockNote?: string;
+}
+
+export interface DemonBossDef {
+  id: string;
+  tier: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  name: string;
+  title: string;
+  source: string;
+  lore: string;
+  difficultyLabel: string;
+  imageUrl: string;
+  palette: SkinPalette;
 }
 
 export interface SkillDef {
@@ -154,8 +172,38 @@ export interface SkinDef {
   description: string;
   imageUrl: string;
   imageFilter?: string;
+  /** Skin-exclusive VFX layer, bound to this skin only (e.g. sakura petals + glow streams). */
+  skinVfx?: 'sakura' | 'lotus_flame' | 'crimson_ember' | 'frost_moon' | 'moon_fox' | 'phoenix_flame';
   price: number;
   palette: SkinPalette;
+}
+
+export interface WeaponSocketConfig {
+  /** Hand grip center X as percentage of hero image width (0..100) */
+  gripX: number;
+  /** Hand grip center Y as percentage of hero image height (0..100) */
+  gripY: number;
+  /** Weapon rotation angle in degrees (0 = blade pointing straight up, + = clockwise, - = counter-clockwise) */
+  angle: number;
+  /** Weapon height as percentage of hero image height (e.g. 68 = 68% of hero height) */
+  heightPct: number;
+  /** CSS clip-path ellipse covering the hero's clenched fingers so fingers naturally wrap OVER the sword grip! */
+  fistMask?: string;
+  /** Optional ordering */
+  behindBody?: boolean;
+}
+
+export interface HeroMountPose {
+  /** Target line angle connecting left foot -> right foot in screen space (deg):
+   *  negative = left foot lower / right foot higher (blade slopes up-right ↗, flipX=false)
+   *  positive = left foot higher / right foot lower (blade flipped horizontally ↖, flipX=true)
+   */
+  footAngleDeg: number;
+  /** Flip mount horizontally when left foot is higher than right foot so clouds remain upright below the blade */
+  flipX: boolean;
+  /** Optional fine nudge in pixels to seat the blade right beneath the soles */
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export interface WeaponDef {
@@ -175,6 +223,12 @@ export interface WeaponDef {
   accentColor: string;
   secondaryColor: string;
   glowColor: string;
+  /** High-res transparent PNG weapon/mount artwork */
+  imageUrl?: string;
+  /** Vertical pivot ratio of the grip center on legacy vertical PNGs */
+  gripPivotY?: number;
+  /** Measured native blade-spine angle in degrees (negative = hilt bottom-left, tip top-right ↗) */
+  nativeSlopeDeg?: number;
 }
 
 export interface PetDef {
@@ -250,13 +304,25 @@ export interface BreakthroughInfo {
   newRealmName: string;
   oldRealmGradient: string;
   newRealmGradient: string;
-  oldMaxHp: number;
-  newMaxHp: number;
-  oldAttack: number;
-  newAttack: number;
+  oldRealmTitle?: string;
+  newRealmTitle?: string;
+  /** 本次是否跨大境界（大境界 → 法天象地；小境界 → 端坐法座） */
+  isMajorAscend?: boolean;
+  realmStep?: number;
+  totalRealmSteps?: number;
+  tribulationQuestionsCleared?: number;
+  oldMaxHp?: number;
+  newMaxHp?: number;
+  oldAttack?: number;
+  newAttack?: number;
   bonusStones: number;
-  expGained: number;
+  expGained?: number;
   unlockNote?: string;
+}
+
+export interface MathCampaignProgress {
+  unlockedStage: number;
+  clearedStages: number[];
 }
 
 export interface EnglishCampaignCheckpoint {
@@ -298,17 +364,30 @@ export interface MatchSummary {
   wrongReviewsThisMatch?: WrongQuestionReview[];
   opponentName: string;
   opponentRealm: string;
-  /** English Unit Campaign stage completion / failure checkpoint info */
+  /** English/Math Single-Player Campaign stage completion / failure checkpoint info */
   campaignInfo?: {
+    subjectId?: SubjectId;
     bookId: Exclude<VocabBookId, 'wrong_words'>;
+    mathGradeId?: MathGradeId;
     unit: number;
     maxUnits: number;
     totalWords: number;
     cleared: boolean;
+    unlockedTribulation?: boolean;
     nextUnitUnlocked?: number;
     resumeIndex?: number;
     failedWord?: string;
     failedMeaning?: string;
+    bossName?: string;
+  };
+  /** 应劫而升 (Tribulation) detailed outcome */
+  tribulationInfo?: {
+    passed: boolean;
+    totalQuestions: number;
+    wrongIncludedCount: number;
+    failCountAfter: number;
+    cooldownUntil?: number | null;
+    newRealmName?: string;
   };
   /** Detailed split stats for Local 2P PK */
   localPvpDetails?: {

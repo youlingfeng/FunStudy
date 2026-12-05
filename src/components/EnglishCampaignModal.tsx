@@ -10,6 +10,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
+import { getEnglishCampaignBoss } from '../data/bosses';
 import { VOCAB_BOOKS } from '../data/vocab';
 import { soundEngine } from '../engines/soundEngine';
 import { loadVocabManifest } from '../engines/vocabLoader';
@@ -55,6 +56,7 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
 
   const currentStage = Math.min(maxUnits, Math.max(1, bookProgress.unlockedUnit));
   const currentCheckpoint = bookProgress.checkpoints[currentStage];
+  const currentBoss = getEnglishCampaignBoss(activeBook, currentStage, maxUnits);
   const clearedSet = new Set(bookProgress.clearedUnits);
 
   const handleBookSwitch = (bookId: CoreBookId) => {
@@ -85,7 +87,7 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
               英语单人问道 · 单元闯关图
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
-              一单元为一关，由低到高逐关解锁 · 本关全部答对即可通关 · 闯关失败自动记录错题断点，下次从错题处继续！
+              一单元为一关，迎战《山海经》邪魔 BOSS · 允许容错 3 题（答错第 4 题闯关失败并记录断点）· 通关解锁「应劫而升」！
             </p>
           </div>
           <button
@@ -139,35 +141,52 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
             })}
           </div>
 
-          {/* Primary Quick-Launch Banner for Current Stage / Breakpoint Resume */}
+          {/* Primary Quick-Launch Banner for Current Stage / Shanhaijing BOSS Preview / Breakpoint Resume */}
           <div className="rounded-2xl p-4 bg-gradient-to-r from-cyan-950/80 via-slate-900 to-indigo-950/80 border border-cyan-400/40 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/50 text-cyan-200 text-xs font-extrabold">
-                  <Flag className="w-3.5 h-3.5" /> 当前主线：第 {currentStage} 关
-                </span>
-                <span className="text-xs text-slate-400 font-mono">
-                  本卷总计 {maxUnits} 关 · {totalWordsInBook} 词
-                </span>
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-950/85 border border-rose-400/45 flex items-center justify-center shrink-0 overflow-hidden">
+                <div
+                  className="absolute inset-1 rounded-full blur-md opacity-45"
+                  style={{ backgroundColor: currentBoss.palette.primary }}
+                />
+                <img
+                  src={currentBoss.imageUrl}
+                  alt={currentBoss.name}
+                  className="relative z-10 w-14 h-14 sm:w-18 sm:h-18 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]"
+                />
               </div>
 
-              {currentCheckpoint ? (
-                <div className="text-xs text-amber-200 flex flex-wrap items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>
-                    已保存上次错题断点：第{' '}
-                    <strong className="font-mono text-white">
-                      {currentCheckpoint.resumeIndex + 1} / {currentCheckpoint.totalWords}
-                    </strong>{' '}
-                    题「<strong className="text-amber-300">{currentCheckpoint.failedWord}</strong>」
-                    （{currentCheckpoint.failedMeaning}）
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/50 text-cyan-200 text-xs font-extrabold">
+                    <Flag className="w-3.5 h-3.5" /> 第 {currentStage} 关
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[11px] font-bold">
+                    守关邪魔：{currentBoss.name}（{currentBoss.difficultyLabel}）
+                  </span>
+                  <span className="text-xs text-slate-400 font-mono">
+                    {totalWordsInBook} 词 · 共 {maxUnits} 关
                   </span>
                 </div>
-              ) : (
-                <div className="text-xs text-slate-300">
-                  全部答对本单元单词即可斩杀守关妖将，解锁第 {Math.min(maxUnits, currentStage + 1)} 关！
-                </div>
-              )}
+
+                {currentCheckpoint ? (
+                  <div className="text-xs text-amber-200 flex flex-wrap items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>
+                      已保存错题断点：第{' '}
+                      <strong className="font-mono text-white">
+                        {currentCheckpoint.resumeIndex + 1} / {currentCheckpoint.totalWords}
+                      </strong>{' '}
+                      题「<strong className="text-amber-300">{currentCheckpoint.failedWord}</strong>」
+                      （{currentCheckpoint.failedMeaning}）
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-300">
+                    {currentBoss.source} · {currentBoss.lore}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -213,6 +232,7 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                 const isUnlocked = unitNum <= bookProgress.unlockedUnit || isCleared;
                 const cp = bookProgress.checkpoints[unitNum];
                 const isCurrent = unitNum === currentStage;
+                const stageBoss = getEnglishCampaignBoss(activeBook, unitNum, maxUnits);
 
                 return (
                   <button
@@ -244,6 +264,10 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                       )}
                     </div>
 
+                    <div className="text-[10px] text-rose-300/90 font-semibold truncate">
+                      BOSS：{stageBoss.name} · T{stageBoss.tier}
+                    </div>
+
                     <div className="text-[10px] font-medium">
                       {!isUnlocked ? (
                         <span className="text-slate-500">通关第 {unitNum - 1} 关解锁</span>
@@ -252,9 +276,9 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                           📍 断点 {cp.resumeIndex + 1}/{cp.totalWords} · {cp.failedWord}
                         </span>
                       ) : isCleared ? (
-                        <span className="text-emerald-300">✓ 已完美通关（可重刷）</span>
+                        <span className="text-emerald-300">✓ 已通关（可重刷）</span>
                       ) : (
-                        <span className="text-cyan-200">Unit {unitNum} · 全对通关</span>
+                        <span className="text-cyan-200">Unit {unitNum} · 错4题失败</span>
                       )}
                     </div>
                   </button>

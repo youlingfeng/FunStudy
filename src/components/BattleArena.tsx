@@ -11,7 +11,9 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { ARENAS, getRealmByIndex } from '../data/realms';
+import { ARENAS, getRealmByIndex, REALM_STAGES, XINMO_ARENA } from '../data/realms';
+import { XINMO_PHANTOM_NAME, XINMO_PHANTOM_SKIN } from '../data/xinmoPhantom';
+import { DemonTrialIntro, DEMON_TRIAL_ART } from './DemonTrialIntro';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import {
   applyDamageWithShield,
@@ -36,7 +38,7 @@ import {
 import { soundEngine } from '../engines/soundEngine';
 import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { loadVocabBook } from '../engines/vocabLoader';
-import { useGameStore } from '../store/useGameStore';
+import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
   BattleMode,
@@ -61,10 +63,11 @@ interface BattleArenaProps {
   campaignConfig?: CampaignStageConfig | null;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
+  onGuestLimitReached?: () => void;
 }
 
 const CHOICE_ROUND_SECONDS = 10;
-const SPELL_ROUND_SECONDS = 16;
+const CAMPAIGN_MAX_WRONG = 4;
 const P1_KEYS = ['a', 's', 'd', 'f'];
 const P1_NUM_KEYS = ['1', '2', '3', '4'];
 const P2_KEYS = ['j', 'k', 'l', ';'];
@@ -78,6 +81,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   campaignConfig = null,
   onExit,
   onFinish,
+  onGuestLimitReached,
 }) => {
   const {
     playerName,
@@ -87,17 +91,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
+    equippedArtifactId,
     equippedPetId,
     p2CharacterId,
     muted,
     toggleMute,
-    wrongWords,
+    mathCampaign,
     recordWrongWord,
     recordDemonTrialCorrect,
     saveCampaignCheckpoint,
     clearCampaignUnit,
+    clearMathStage,
     applyMatchRewards,
+    incrementGuestAnswered,
   } = useGameStore();
+
+  const currentMathStage = mathCampaign?.[mathGradeId]?.unlockedStage ?? 1;
 
   const { p1Profile, p2Profile } = useMemo(() => {
     const p1SkinId = equippedSkins[equippedCharacterId] ?? 'lin_t1';
@@ -107,6 +116,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       characterId: equippedCharacterId,
       skinId: p1SkinId,
       weaponId: equippedWeaponId,
+      artifactId: equippedArtifactId,
       petId: equippedPetId,
       realmIndex,
     });
@@ -120,6 +130,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         characterId: p2CharacterId,
         skinId: p2SkinId,
         weaponId: equippedWeaponId,
+        artifactId: equippedArtifactId,
         petId: equippedPetId,
         realmIndex,
       });
@@ -128,22 +139,34 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         mode,
         playerRealmIndex: realmIndex,
         playerCharacterId: equippedCharacterId,
+        subjectId,
+        campaignConfig,
+        mathGradeId,
+        mathStage: currentMathStage,
       });
     }
     return { p1Profile: left, p2Profile: right };
   }, [
+    campaignConfig,
+    currentMathStage,
     equippedCharacterId,
     equippedPetId,
     equippedSkins,
     equippedWeaponId,
+    equippedArtifactId,
+    mathGradeId,
     mode,
     p2CharacterId,
     playerName,
     realmIndex,
+    subjectId,
   ]);
 
   const arena = useMemo(
-    () => ARENAS.find((a) => a.id === (mode === 'tribulation' ? 'thunder' : arenaId)) ?? ARENAS[0],
+    () =>
+      mode === 'demon_trial'
+        ? XINMO_ARENA
+        : (ARENAS.find((a) => a.id === (mode === 'tribulation' ? 'thunder' : arenaId)) ?? ARENAS[0]),
     [arenaId, mode]
   );
 
@@ -153,6 +176,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [loadedWordCount, setLoadedWordCount] = useState(0);
   const usedWordIdsRef = useRef<Set<string>>(new Set());
 
+  // 心魔试炼：先播完全屏入场，再放行首回合（避免开场动画盖住答题倒计时）
+  const [introDone, setIntroDone] = useState(mode !== 'demon_trial');
+  useEffect(() => {
+    if (mode !== 'demon_trial') return;
+    const img = new Image();
+    img.src = DEMON_TRIAL_ART;
+  }, [mode]);
+
   // English Unit Campaign ordered word state (1 unit = 1 stage, 100% accuracy to clear, resume on fail!)
   const campaignWordsRef = useRef<VocabWord[]>([]);
   const campaignFullPoolRef = useRef<VocabWord[]>([]);
@@ -160,11 +191,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [campaignProgress, setCampaignProgress] = useState<{ current: number; total: number } | null>(
     null
   );
+  const [campaignWrongCount, setCampaignWrongCount] = useState<number>(0);
   const campaignFailRef = useRef<{
     resumeIndex: number;
     failedWord: string;
     failedMeaning: string;
     totalWords: number;
+  } | null>(null);
+
+  // 应劫而升 (Tribulation) ordered queue: wrong questions first, padded to >= 20 (or realm requirement), zero tolerance!
+  const tribulationWordsRef = useRef<VocabWord[]>([]);
+  const tribulationIndexRef = useRef<number>(0);
+  const tribulationMetaRef = useRef<{
+    total: number;
+    wrongIncludedCount: number;
+    isMath: boolean;
+  } | null>(null);
+  const [tribulationProgress, setTribulationProgress] = useState<{
+    current: number;
+    total: number;
+    wrongIncluded: number;
+  } | null>(null);
+
+  // Primary Math single-player stage state (15 questions per stage, 100% clears stage & unlocks 应劫而升)
+  const mathCampaignRef = useRef<{
+    stage: number;
+    total: number;
+    current: number;
+  } | null>(null);
+  const [mathCampaignProgress, setMathCampaignProgress] = useState<{
+    stage: number;
+    current: number;
+    total: number;
   } | null>(null);
 
   // Runtime HP / MP / Shield / Combo
@@ -226,6 +284,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const aiTimeoutRef = useRef<number | null>(null);
   const stageTimeoutsRef = useRef<number[]>([]);
 
+  // 应劫而升：答过一半后，应劫邪魔被心魔虚影顶替（只触发一次）
+  const [phantomShown, setPhantomShown] = useState(false);
+  const [phantomFlash, setPhantomFlash] = useState(false);
+  useEffect(() => {
+    if (mode !== 'tribulation' || phantomShown) return;
+    const p = tribulationProgress;
+    if (!p || p.total < 2) return;
+    if (p.current > p.total / 2) {
+      setPhantomShown(true);
+      setPhantomFlash(true);
+      setBannerText('心魔现形 · 道心失守');
+      const t = window.setTimeout(() => setPhantomFlash(false), 1200);
+      stageTimeoutsRef.current.push(t);
+    }
+  }, [mode, phantomShown, tribulationProgress]);
+
   const statsRef = useRef({
     p1Correct: 0,
     p1Wrong: 0,
@@ -273,16 +347,142 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     };
   }, []);
 
-  // Load vocab JSON or initialize Primary Math provider on mount
+  // Load vocab JSON or initialize Primary Math / 应劫而升 question queue ONCE on battle mount
   useEffect(() => {
     let cancelled = false;
     async function initQuestionSource() {
+      const storeSnap = useGameStore.getState();
+      const wrongWords = storeSnap.wrongWords;
+      const tribulationWrongQueue = storeSnap.tribulationWrongQueue;
+      // 1. 应劫而升 (Tribulation): include all campaign mistakes first, pad to >= 20 (scales with realm), 0-tolerance!
+      if (mode === 'tribulation') {
+        const curRealm = getRealmByIndex(realmIndex);
+        const minCount = Math.max(20, curRealm.tribulationQuestionCount);
+
+        if (subjectId === 'math') {
+          const seenIds = new Set<string>();
+          const mathWrongs: VocabWord[] = [];
+          for (const w of tribulationWrongQueue ?? []) {
+            if (w.id.startsWith('math_') && !seenIds.has(w.id)) {
+              seenIds.add(w.id);
+              mathWrongs.push(w);
+            }
+          }
+          for (const rec of Object.values(wrongWords)) {
+            if (rec.word.id.startsWith('math_') && !seenIds.has(rec.word.id)) {
+              seenIds.add(rec.word.id);
+              mathWrongs.push(rec.word);
+            }
+          }
+          const totalQ = Math.max(minCount, mathWrongs.length);
+          tribulationWordsRef.current = mathWrongs;
+          tribulationIndexRef.current = 0;
+          tribulationMetaRef.current = {
+            total: totalQ,
+            wrongIncludedCount: mathWrongs.length,
+            isMath: true,
+          };
+          setTribulationProgress({ current: 0, total: totalQ, wrongIncluded: mathWrongs.length });
+          setP2State({
+            hp: totalQ * 20,
+            maxHp: totalQ * 20,
+            mp: 0,
+            shield: 0,
+            combo: 0,
+          });
+          providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
+          setLoadedWordCount(totalQ);
+          setVocabReady(true);
+          return;
+        }
+
+        const coreBook: Exclude<VocabBookId, 'wrong_words'> =
+          bookId === 'wrong_words' ? 'primary' : bookId;
+        const fullBook = await loadVocabBook(coreBook, 0);
+        if (cancelled) return;
+
+        // Deduplicated wrong words from campaign/battles first!
+        const seenIds = new Set<string>();
+        const wrongPool: VocabWord[] = [];
+        for (const w of tribulationWrongQueue ?? []) {
+          if (!w.id.startsWith('math_') && !seenIds.has(w.id)) {
+            seenIds.add(w.id);
+            wrongPool.push(w);
+          }
+        }
+        for (const rec of Object.values(wrongWords)) {
+          if (!rec.word.id.startsWith('math_') && !seenIds.has(rec.word.id)) {
+            seenIds.add(rec.word.id);
+            wrongPool.push(rec.word);
+          }
+        }
+
+        // Shuffle wrongPool, then pad from fullBook up to at least minCount (>= 20)
+        const shuffledWrong = [...wrongPool].sort(() => Math.random() - 0.5);
+        const targetTotal = Math.max(minCount, shuffledWrong.length);
+        const queue: VocabWord[] = [...shuffledWrong];
+        const padCandidates = fullBook
+          .filter((w) => !seenIds.has(w.id))
+          .sort(() => Math.random() - 0.5);
+        for (const w of padCandidates) {
+          if (queue.length >= targetTotal) break;
+          seenIds.add(w.id);
+          queue.push(w);
+        }
+        // Fallback if book is somehow smaller than targetTotal
+        let loopIdx = 0;
+        while (queue.length < targetTotal && fullBook.length > 0) {
+          queue.push(fullBook[loopIdx % fullBook.length]);
+          loopIdx++;
+        }
+
+        tribulationWordsRef.current = queue;
+        campaignFullPoolRef.current = fullBook;
+        tribulationIndexRef.current = 0;
+        tribulationMetaRef.current = {
+          total: queue.length,
+          wrongIncludedCount: shuffledWrong.length,
+          isMath: false,
+        };
+        setTribulationProgress({
+          current: 0,
+          total: queue.length,
+          wrongIncluded: shuffledWrong.length,
+        });
+        setP2State({
+          hp: queue.length * 20,
+          maxHp: queue.length * 20,
+          mp: 0,
+          shield: 0,
+          combo: 0,
+        });
+        providerRef.current = createEnglishQuestionProvider(coreBook, fullBook);
+        setLoadedWordCount(queue.length);
+        setVocabReady(true);
+        return;
+      }
+
+      // 2. Primary Math Single-Player Campaign (15 questions per stage against escalating Shanhaijing BOSS!)
       if (subjectId === 'math' && bookId !== 'wrong_words') {
         providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
+        if (mode === 'ai') {
+          const totalQ = 15;
+          mathCampaignRef.current = { stage: currentMathStage, total: totalQ, current: 0 };
+          setMathCampaignProgress({ stage: currentMathStage, current: 0, total: totalQ });
+          setP2State({
+            hp: totalQ * 20,
+            maxHp: totalQ * 20,
+            mp: 0,
+            shield: 0,
+            combo: 0,
+          });
+        }
         setLoadedWordCount(0);
         setVocabReady(true);
         return;
       }
+
+      // 3. English Unit Campaign (1 unit = 1 stage, 100% accuracy to clear, resume on fail!)
       if (campaignConfig && mode === 'ai' && subjectId === 'english') {
         const fullBook = await loadVocabBook(campaignConfig.bookId, 0);
         if (cancelled) return;
@@ -301,7 +501,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         campaignIndexRef.current = safeStart;
         setCampaignProgress({ current: safeStart, total: unitWords.length });
 
-        // Scale Stage Guardian HP precisely to total words in this unit (20 HP per word!)
         const stageMaxHp = Math.max(20, unitWords.length * 20);
         const stageStartHp = Math.max(20, (unitWords.length - safeStart) * 20);
         setP2State({
@@ -317,9 +516,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         setVocabReady(true);
         return;
       }
+
+      // 4. Demon Trial / Standard practice
       let pool: VocabWord[];
       if (bookId === 'wrong_words') {
-        // Filter out math records when doing English vocab demon trial (or keep English ones)
         const allWrong = Object.values(wrongWords).map((r) => r.word);
         const englishWrong = allWrong.filter((w) => !w.id.startsWith('math_'));
         pool = englishWrong.length > 0 ? englishWrong : allWrong;
@@ -335,7 +535,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bookId, campaignConfig, mathGradeId, mode, selectedUnit, subjectId, wrongWords]);
+  }, [
+    bookId,
+    campaignConfig,
+    currentMathStage,
+    mathGradeId,
+    mode,
+    realmIndex,
+    selectedUnit,
+    subjectId,
+  ]);
 
   const pushFloatingText = useCallback(
     (side: 'left' | 'right', text: string, tone: FloatingTextItem['tone'], subText?: string) => {
@@ -377,7 +586,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const isMathSubject = provider.subjectId === 'math';
       const executeMode = isMathSubject ? 'math_execute' : 'spell_execute';
       let q: BattleQuestion;
-      if (campaignConfig && campaignWordsRef.current.length > 0) {
+      if (mode === 'tribulation' && tribulationMetaRef.current) {
+        const meta = tribulationMetaRef.current;
+        const idx = tribulationIndexRef.current;
+        setTribulationProgress({
+          current: Math.min(idx, meta.total - 1),
+          total: meta.total,
+          wrongIncluded: meta.wrongIncludedCount,
+        });
+        if (!meta.isMath && tribulationWordsRef.current.length > 0) {
+          const targetWord =
+            tribulationWordsRef.current[Math.min(idx, tribulationWordsRef.current.length - 1)];
+          q = buildEnglishQuestionForWord(
+            targetWord,
+            campaignFullPoolRef.current,
+            shouldSpell ? 'spell_execute' : undefined
+          );
+        } else {
+          q = provider.generateQuestion(
+            usedWordIdsRef.current,
+            shouldSpell ? executeMode : undefined
+          );
+        }
+      } else if (campaignConfig && campaignWordsRef.current.length > 0) {
         const idx = Math.min(campaignIndexRef.current, campaignWordsRef.current.length - 1);
         const targetWord = campaignWordsRef.current[idx];
         setCampaignProgress({ current: idx, total: campaignWordsRef.current.length });
@@ -387,13 +618,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           shouldSpell ? 'spell_execute' : undefined
         );
       } else {
+        if (mathCampaignRef.current) {
+          setMathCampaignProgress({ ...mathCampaignRef.current });
+        }
         q = provider.generateQuestion(
           usedWordIdsRef.current,
           shouldSpell ? executeMode : undefined
         );
       }
       const isExecute = q.mode === 'spell_execute' || q.mode === 'math_execute';
-      const durMs = (isExecute ? SPELL_ROUND_SECONDS : CHOICE_ROUND_SECONDS) * 1000;
+      const baseSec =
+        mode === 'tribulation'
+          ? p1Profile.realm.tribulationTimeLimitSec
+          : CHOICE_ROUND_SECONDS;
+      const durMs = (isExecute ? baseSec + 5 : baseSec) * 1000;
 
       setRoundNum(nextRoundNumber);
       setQuestion(q);
@@ -454,11 +692,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   // Kick off round 1 as soon as vocab finishes loading
   const startedRef = useRef(false);
   useEffect(() => {
-    if (vocabReady && !startedRef.current) {
+    if (vocabReady && introDone && !startedRef.current) {
       startedRef.current = true;
       startNextRound(1);
     }
-  }, [startNextRound, vocabReady]);
+  }, [introDone, startNextRound, vocabReady]);
 
   const executeRoundResolution = useCallback(
     (q: BattleQuestion, ans1: PlayerAnswer, ans2: PlayerAnswer) => {
@@ -467,7 +705,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       if (aiTimeoutRef.current) window.clearTimeout(aiTimeoutRef.current);
       setPhase('resolving');
 
+      const isCampaignMode = Boolean(
+        (campaignConfig && campaignWordsRef.current.length > 0) || mathCampaignRef.current
+      );
+      const guestCountAfter = incrementGuestAnswered();
+      const hitGuestLimit =
+        !useGameStore.getState().authUser && guestCountAfter >= GUEST_FREE_QUESTION_LIMIT;
       let campaignTargetBossHp: number | null = null;
+      let campaignTargetP1Hp: number | null = null;
       let campaignInstantFail = false;
 
       if (ans1.isCorrect) {
@@ -475,11 +720,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (statsRef.current.p1FastestMs === null || ans1.elapsedMs < statsRef.current.p1FastestMs) {
           statsRef.current.p1FastestMs = ans1.elapsedMs;
         }
-        if (campaignConfig && campaignWordsRef.current.length > 0) {
+        if (mode === 'tribulation' && tribulationMetaRef.current) {
+          const nextIdx = tribulationIndexRef.current + 1;
+          tribulationIndexRef.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (tribulationMetaRef.current.total - nextIdx) * 20);
+        } else if (campaignConfig && campaignWordsRef.current.length > 0) {
           const nextIdx = campaignIndexRef.current + 1;
           campaignIndexRef.current = nextIdx;
           const totalW = campaignWordsRef.current.length;
           campaignTargetBossHp = Math.max(0, (totalW - nextIdx) * 20);
+          campaignTargetP1Hp = Math.max(
+            50,
+            (CAMPAIGN_MAX_WRONG - statsRef.current.p1Wrong) * 50
+          );
+        } else if (mathCampaignRef.current) {
+          const nextIdx = mathCampaignRef.current.current + 1;
+          mathCampaignRef.current.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (mathCampaignRef.current.total - nextIdx) * 20);
+          campaignTargetP1Hp = Math.max(
+            50,
+            (CAMPAIGN_MAX_WRONG - statsRef.current.p1Wrong) * 50
+          );
         }
         if (mode === 'demon_trial') {
           const exorcised = recordDemonTrialCorrect(q.sourceWord.id);
@@ -491,6 +752,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }
       } else {
         statsRef.current.p1Wrong += 1;
+        const wrongNow = statsRef.current.p1Wrong;
+        if (isCampaignMode) {
+          setCampaignWrongCount(wrongNow);
+        }
         const isTimeout = ans1.optionIndex === null && !ans1.rawAnswer;
         const userAnswerText = isTimeout
           ? '超时未作答'
@@ -519,22 +784,41 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           statsRef.current.wrongWordsThisMatch.push(q.sourceWord);
         }
         recordWrongWord(q.sourceWord, userAnswerText);
-        if (campaignConfig && campaignWordsRef.current.length > 0) {
-          const curIdx = campaignIndexRef.current;
-          const totalW = campaignWordsRef.current.length;
-          const cp = {
-            resumeIndex: curIdx,
-            failedWord: q.sourceWord.word,
-            failedMeaning: q.sourceWord.meaning,
-            totalWords: totalW,
-          };
-          campaignFailRef.current = cp;
-          saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, cp);
-          campaignInstantFail = true;
-        }
         if (mode === 'tribulation') {
           vfxRef.current?.triggerTribulationStrike(0.24);
           triggerShake();
+          campaignInstantFail = true;
+        } else if (campaignConfig && campaignWordsRef.current.length > 0) {
+          const curIdx = campaignIndexRef.current;
+          const totalW = campaignWordsRef.current.length;
+          if (wrongNow >= CAMPAIGN_MAX_WRONG) {
+            const cp = {
+              resumeIndex: curIdx,
+              failedWord: q.sourceWord.word,
+              failedMeaning: q.sourceWord.meaning,
+              totalWords: totalW,
+            };
+            campaignFailRef.current = cp;
+            saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, cp);
+            campaignTargetP1Hp = 0;
+            campaignInstantFail = true;
+          } else {
+            // 问道闯关允许最多答错 3 题，第 4 题答错才失败！错题已自动收录至应劫题库
+            const nextIdx = curIdx + 1;
+            campaignIndexRef.current = nextIdx;
+            campaignTargetBossHp = Math.max(0, (totalW - nextIdx) * 20);
+            campaignTargetP1Hp = Math.max(50, (CAMPAIGN_MAX_WRONG - wrongNow) * 50);
+          }
+        } else if (mathCampaignRef.current) {
+          if (wrongNow >= CAMPAIGN_MAX_WRONG) {
+            campaignTargetP1Hp = 0;
+            campaignInstantFail = true;
+          } else {
+            const nextIdx = mathCampaignRef.current.current + 1;
+            mathCampaignRef.current.current = nextIdx;
+            campaignTargetBossHp = Math.max(0, (mathCampaignRef.current.total - nextIdx) * 20);
+            campaignTargetP1Hp = Math.max(50, (CAMPAIGN_MAX_WRONG - wrongNow) * 50);
+          }
         }
       }
 
@@ -549,8 +833,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
       setBannerText(
         campaignInstantFail
-          ? '答错失手 · 护体剑气破灭！已记录断点至本题，下次从此题继续！'
-          : resolution.bannerText
+          ? mode === 'tribulation'
+            ? '⚡ 应劫失手！天雷破体，本题答错即应劫失败！'
+            : campaignConfig
+              ? `已累计答错 ${CAMPAIGN_MAX_WRONG} 题 · 闯关失败！已记录断点至本题，下次从此题继续！`
+              : `已累计答错 ${CAMPAIGN_MAX_WRONG} 题 · 闯关失败！复盘错题后再战山海邪魔！`
+          : !ans1.isCorrect && isCampaignMode
+            ? `答错失手（已错 ${statsRef.current.p1Wrong}/${CAMPAIGN_MAX_WRONG} 题 · 错满 4 题失败，本题已收录应劫错题）`
+            : resolution.bannerText
       );
 
       let curP1 = { ...p1Ref.current, combo: resolution.p1ResetCombo ? 0 : p1Ref.current.combo };
@@ -571,19 +861,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (campaignConfig && campaignWordsRef.current.length > 0) {
           const totalW = campaignWordsRef.current.length;
           if (isWin) {
-            const nextUnlocked = clearCampaignUnit(
+            const { nextUnlocked, isFirstClear } = clearCampaignUnit(
               campaignConfig.bookId,
               campaignConfig.unit,
               campaignConfig.maxUnits
             );
             campaignInfo = {
+              subjectId: 'english',
               bookId: campaignConfig.bookId,
               unit: campaignConfig.unit,
               maxUnits: campaignConfig.maxUnits,
               totalWords: totalW,
               cleared: true,
+              unlockedTribulation: isFirstClear,
               nextUnitUnlocked:
                 campaignConfig.unit < campaignConfig.maxUnits ? nextUnlocked : undefined,
+              bossName: p2Profile.boss?.name,
             };
           } else {
             const cp = campaignFailRef.current ?? {
@@ -593,6 +886,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               totalWords: totalW,
             };
             campaignInfo = {
+              subjectId: 'english',
               bookId: campaignConfig.bookId,
               unit: campaignConfig.unit,
               maxUnits: campaignConfig.maxUnits,
@@ -601,56 +895,89 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               resumeIndex: cp.resumeIndex,
               failedWord: cp.failedWord,
               failedMeaning: cp.failedMeaning,
+              bossName: p2Profile.boss?.name,
+            };
+          }
+        } else if (mathCampaignRef.current && mode === 'ai') {
+          const mc = mathCampaignRef.current;
+          if (isWin) {
+            const { nextUnlocked, isFirstClear } = clearMathStage(mathGradeId, mc.stage, 10);
+            campaignInfo = {
+              subjectId: 'math',
+              bookId: 'primary',
+              mathGradeId,
+              unit: mc.stage,
+              maxUnits: 10,
+              totalWords: mc.total,
+              cleared: true,
+              unlockedTribulation: isFirstClear,
+              nextUnitUnlocked: mc.stage < 10 ? nextUnlocked : undefined,
+              bossName: p2Profile.boss?.name,
+            };
+          } else {
+            campaignInfo = {
+              subjectId: 'math',
+              bookId: 'primary',
+              mathGradeId,
+              unit: mc.stage,
+              maxUnits: 10,
+              totalWords: mc.total,
+              cleared: false,
+              bossName: p2Profile.boss?.name,
             };
           }
         }
 
         const beforeRealm = getRealmByIndex(useGameStore.getState().realmIndex);
-        const baseExp =
-          mode === 'local_pvp'
-            ? 35
-            : isWin
-              ? mode === 'tribulation'
-                ? 110 + statsRef.current.p1Correct * 8
-                : campaignConfig
-                  ? 95 + statsRef.current.p1Correct * 5
-                  : 65 + statsRef.current.p1Correct * 6
-              : 25 + statsRef.current.p1Correct * 3;
-        const baseStones =
-          mode === 'local_pvp'
+        // Winning awards ONLY Spirit Stones (NO EXP); losing awards 0 stones!
+        const baseStones = !isWin
+          ? 0
+          : mode === 'local_pvp'
             ? 30
-            : isWin
-              ? mode === 'tribulation'
-                ? 90 + statsRef.current.p1MaxCombo * 6
-                : campaignConfig
-                  ? 80 + statsRef.current.p1MaxCombo * 4
-                  : 55 + statsRef.current.p1MaxCombo * 5
-              : 20;
+            : mode === 'tribulation'
+              ? 80 + statsRef.current.p1MaxCombo * 5
+              : campaignConfig || mathCampaignRef.current
+                ? 80 + statsRef.current.p1MaxCombo * 4
+                : 55 + statsRef.current.p1MaxCombo * 4;
+
         const rewardRes =
           mode === 'local_pvp'
-            ? { brokeThroughTo: undefined }
+            ? { brokeThroughTo: undefined, failCountAfter: 0, cooldownUntil: null }
             : applyMatchRewards({
                 won: isWin,
-                expGained: baseExp,
                 stonesGained: baseStones,
                 maxCombo: statsRef.current.p1MaxCombo,
                 isTribulation: mode === 'tribulation',
               });
 
         const afterRealm = getRealmByIndex(useGameStore.getState().realmIndex);
+        const totalTribStones = rewardRes.brokeThroughTo ? baseStones + 120 : baseStones;
+        const tribulationInfo =
+          mode === 'tribulation'
+            ? {
+                passed: isWin,
+                totalQuestions: tribulationMetaRef.current?.total ?? 20,
+                wrongIncludedCount: tribulationMetaRef.current?.wrongIncludedCount ?? 0,
+                failCountAfter: rewardRes.failCountAfter ?? 0,
+                cooldownUntil: rewardRes.cooldownUntil ?? null,
+                newRealmName: rewardRes.brokeThroughTo,
+              }
+            : undefined;
+
         const breakthroughInfo =
-          mode === 'tribulation' && isWin
+          mode === 'tribulation' && isWin && rewardRes.brokeThroughTo
             ? {
                 oldRealmName: beforeRealm.fullName,
                 newRealmName: afterRealm.fullName,
                 oldRealmGradient: beforeRealm.badgeGradient,
                 newRealmGradient: afterRealm.badgeGradient,
-                oldMaxHp: Math.round(beforeRealm.maxHp * p1Profile.character.hpBonus),
-                newMaxHp: Math.round(afterRealm.maxHp * p1Profile.character.hpBonus),
-                oldAttack: Math.round(beforeRealm.baseAttack * p1Profile.character.atkBonus),
-                newAttack: Math.round(afterRealm.baseAttack * p1Profile.character.atkBonus),
-                bonusStones: rewardRes.brokeThroughTo ? baseStones + 120 : baseStones,
-                expGained: baseExp,
+                oldRealmTitle: beforeRealm.title,
+                newRealmTitle: afterRealm.title,
+                isMajorAscend: beforeRealm.majorIndex !== afterRealm.majorIndex,
+                realmStep: afterRealm.index + 1,
+                totalRealmSteps: REALM_STAGES.length,
+                tribulationQuestionsCleared: tribulationMetaRef.current?.total ?? 20,
+                bonusStones: totalTribStones,
                 unlockNote: afterRealm.unlockNote,
               }
             : undefined;
@@ -664,15 +991,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             p1Wrong: statsRef.current.p1Wrong,
             p1MaxCombo: statsRef.current.p1MaxCombo,
             p1FastestMs: statsRef.current.p1FastestMs,
-            expGained: baseExp,
-            stonesGained: rewardRes.brokeThroughTo ? baseStones + 120 : baseStones,
+            expGained: 0,
+            stonesGained: totalTribStones,
             brokeThroughTo: rewardRes.brokeThroughTo,
             breakthroughInfo,
             wrongWordsThisMatch: statsRef.current.wrongWordsThisMatch,
             wrongReviewsThisMatch: statsRef.current.wrongReviewsThisMatch,
             opponentName: p2Profile.displayName,
-            opponentRealm: p2Profile.realm.fullName,
+            opponentRealm: p2Profile.boss ? p2Profile.boss.difficultyLabel : p2Profile.realm.fullName,
             campaignInfo,
+            tribulationInfo,
           });
         }, 1250);
         stageTimeoutsRef.current.push(endT);
@@ -685,9 +1013,41 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           curP1 = { ...curP1, hp: 0, shield: 0 };
           setP1State(curP1);
           setP2State(curP2);
-          pushFloatingText('left', '闯关失手', 'miss', '已存错题断点');
+          pushFloatingText(
+            'left',
+            mode === 'tribulation' ? '应劫失败' : '闯关失败',
+            'miss',
+            mode === 'tribulation' ? '天雷破体' : campaignConfig ? '错满4题·已存断点' : '错满4题'
+          );
           if (q.speakText) soundEngine.speakWord(q.speakText);
           finishMatch('p2');
+          return;
+        }
+        if (isCampaignMode && !ans1.isCorrect) {
+          triggerShake();
+          if (campaignTargetP1Hp !== null) {
+            curP1 = { ...curP1, hp: campaignTargetP1Hp };
+          }
+          if (campaignTargetBossHp !== null) {
+            curP2 = { ...curP2, hp: campaignTargetBossHp };
+          }
+          setP1State(curP1);
+          setP2State(curP2);
+          pushFloatingText(
+            'left',
+            '-50',
+            'miss',
+            `失误 ${statsRef.current.p1Wrong}/${CAMPAIGN_MAX_WRONG}`
+          );
+          if (q.speakText) soundEngine.speakWord(q.speakText);
+          if (campaignTargetBossHp === 0) {
+            finishMatch('p1');
+            return;
+          }
+          const nextT = window.setTimeout(() => {
+            startNextRound(roundNum + 1);
+          }, 1650);
+          stageTimeoutsRef.current.push(nextT);
           return;
         }
         pushFloatingText('left', '招式落空', 'miss');
@@ -697,8 +1057,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (q.speakText) soundEngine.speakWord(q.speakText);
 
         const nextT = window.setTimeout(() => {
+          if (hitGuestLimit && onGuestLimitReached) {
+            onGuestLimitReached();
+            return;
+          }
           startNextRound(roundNum + 1);
-        }, 1650);
+        }, 1250);
         stageTimeoutsRef.current.push(nextT);
         return;
       }
@@ -712,7 +1076,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           return;
         }
 
-        const strikeDelay = action.isUltimate || action.isSpellExecute ? 460 : 120;
+        const strikeDelay = action.isUltimate || action.isSpellExecute ? 240 : 0;
 
         if (action.isUltimate || action.isSpellExecute) {
           soundEngine.playUltimate();
@@ -731,11 +1095,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             heroImage: atkProfile.skin.imageUrl,
             color: action.isSpellExecute ? '#f43f5e' : atkProfile.skin.palette.primary,
           });
-          const ct = window.setTimeout(() => setCutIn(null), 1150);
+          const ct = window.setTimeout(() => setCutIn(null), 1050);
           stageTimeoutsRef.current.push(ct);
         }
 
-        const t1 = window.setTimeout(() => {
+        const launchStrike = () => {
           if (isLeftAtk) setP1Anim(action.isUltimate || action.isSpellExecute ? 'ult' : 'attack');
           else setP2Anim(action.isUltimate ? 'ult' : 'attack');
 
@@ -749,8 +1113,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             action.isCrit || Boolean(action.isSpellExecute),
             action.isUltimate || Boolean(action.isSpellExecute),
             atkProfile.skin.vfxTier,
-            atkProfile.weapon?.effectType ?? 'sword_beam'
+            atkProfile.weapon?.effectType ?? atkProfile.artifact?.effectType ?? 'sword_beam'
           );
+          if (atkProfile.weapon && atkProfile.artifact && !action.isUltimate) {
+            const artEff = atkProfile.artifact.effectType;
+            stageTimeoutsRef.current.push(
+              window.setTimeout(() => {
+                vfxRef.current?.triggerAttack(
+                  action.attacker,
+                  atkProfile.skin.palette,
+                  false,
+                  false,
+                  atkProfile.skin.vfxTier,
+                  artEff
+                );
+              }, 140)
+            );
+          }
 
           const tHit = window.setTimeout(() => {
             if (isLeftAtk) setP2Anim('hit');
@@ -792,9 +1171,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               );
               const nextP1Hp = campaignInstantFail
                 ? 0
-                : campaignConfig
-                  ? Math.max(1, dmgRes.nextHp)
-                  : dmgRes.nextHp;
+                : campaignTargetP1Hp !== null
+                  ? campaignTargetP1Hp
+                  : mode === 'tribulation'
+                    ? Math.max(1, dmgRes.nextHp)
+                    : dmgRes.nextHp;
               curP1 = {
                 ...curP1,
                 hp: nextP1Hp,
@@ -802,7 +1183,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               };
               curP2 = {
                 ...curP2,
-                hp: Math.min(curP2.maxHp, curP2.hp + totalHeal),
+                hp:
+                  isCampaignMode && !ans1.isCorrect && campaignTargetBossHp !== null
+                    ? campaignTargetBossHp
+                    : Math.min(curP2.maxHp, curP2.hp + totalHeal),
                 mp: Math.min(100, Math.max(0, curP2.mp - action.mpSpent + action.mpGain)),
                 shield: curP2.shield + totalShield,
                 combo: action.comboAfter,
@@ -879,12 +1263,29 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               setP1Anim('idle');
               setP2Anim('idle');
               onDone();
-            }, 560);
+            }, 460);
             stageTimeoutsRef.current.push(tRecover);
-          }, 260);
+          }, 220);
           stageTimeoutsRef.current.push(tHit);
-        }, strikeDelay);
-        stageTimeoutsRef.current.push(t1);
+        };
+
+        if (strikeDelay === 0) {
+          launchStrike();
+        } else {
+          const t1 = window.setTimeout(launchStrike, strikeDelay);
+          stageTimeoutsRef.current.push(t1);
+        }
+      };
+
+      const scheduleNextOrGate = () => {
+        const nextT = window.setTimeout(() => {
+          if (hitGuestLimit && onGuestLimitReached) {
+            onGuestLimitReached();
+            return;
+          }
+          startNextRound(roundNum + 1);
+        }, 380);
+        stageTimeoutsRef.current.push(nextT);
       };
 
       runStrike(resolution.actions[0], () => {
@@ -906,12 +1307,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               finishMatch('p2');
               return;
             }
-            const nextT = window.setTimeout(() => startNextRound(roundNum + 1), 650);
-            stageTimeoutsRef.current.push(nextT);
+            scheduleNextOrGate();
           });
         } else {
-          const nextT = window.setTimeout(() => startNextRound(roundNum + 1), 650);
-          stageTimeoutsRef.current.push(nextT);
+          scheduleNextOrGate();
         }
       });
     },
@@ -919,8 +1318,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       applyMatchRewards,
       campaignConfig,
       clearCampaignUnit,
+      clearMathStage,
+      incrementGuestAnswered,
+      mathGradeId,
       mode,
       onFinish,
+      onGuestLimitReached,
       p1Profile,
       p2Profile,
       pushFloatingText,
@@ -933,13 +1336,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     ]
   );
 
-  // Trigger resolution as soon as BOTH answers are locked in
+  // Trigger attack IMMEDIATELY when player answers in AI/single-player modes (zero wait for AI!),
+  // or as soon as BOTH answers are locked in for local_pvp.
   useEffect(() => {
     if (phase !== 'answering' || !question) return;
+    if (p2Profile.isAi && p1Ans) {
+      if (aiTimeoutRef.current) window.clearTimeout(aiTimeoutRef.current);
+      const resolvedP2: PlayerAnswer = p1Ans.isCorrect
+        ? { optionIndex: null, elapsedMs: roundDurationMs, isCorrect: false }
+        : { optionIndex: question.correctIndex, elapsedMs: p1Ans.elapsedMs, isCorrect: true };
+      p2AnsRef.current = resolvedP2;
+      setP2Ans(resolvedP2);
+      executeRoundResolution(question, p1Ans, resolvedP2);
+      return;
+    }
     if (p1Ans && p2Ans) {
       executeRoundResolution(question, p1Ans, p2Ans);
     }
-  }, [executeRoundResolution, p1Ans, p2Ans, phase, question]);
+  }, [executeRoundResolution, p1Ans, p2Ans, p2Profile.isAi, phase, question, roundDurationMs]);
 
   // Countdown timer
   useEffect(() => {
@@ -1219,12 +1633,103 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     submitSpelling,
   ]);
 
+  const isLocalDev =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  const handleDevSkipToLast = useCallback(() => {
+    if (!isLocalDev || phase !== 'answering') return;
+    if (aiTimeoutRef.current) window.clearTimeout(aiTimeoutRef.current);
+
+    if (mode === 'tribulation' && tribulationMetaRef.current) {
+      tribulationIndexRef.current = Math.max(0, tribulationMetaRef.current.total - 1);
+    } else if (campaignConfig && campaignWordsRef.current.length > 0) {
+      campaignIndexRef.current = Math.max(0, campaignWordsRef.current.length - 1);
+    } else if (mathCampaignRef.current) {
+      mathCampaignRef.current.current = Math.max(0, mathCampaignRef.current.total - 1);
+    }
+
+    const lowHp = { ...p2Ref.current, hp: Math.min(p2Ref.current.hp, 20) };
+    p2Ref.current = lowHp;
+    setP2State(lowHp);
+    startNextRound(roundNum + 1);
+  }, [campaignConfig, isLocalDev, mode, phase, roundNum, startNextRound]);
+
+  const handleDevAutoCorrect = useCallback(() => {
+    if (!isLocalDev || phase !== 'answering' || !question || p1AnsRef.current) return;
+    if (question.mode === 'spell_execute' && question.spellAnswer) {
+      const hints = new Set(question.spellHintIndices ?? []);
+      const missing = question.spellAnswer
+        .split('')
+        .filter((_, idx) => !hints.has(idx))
+        .map((c) => c.toLowerCase());
+      setSpellTyped(missing);
+      submitSpelling(missing);
+    } else if (question.mode === 'math_execute' && question.spellAnswer) {
+      setMathInput(question.spellAnswer);
+      submitMathExecute(question.spellAnswer);
+    } else {
+      handleP1Pick(question.correctIndex);
+    }
+  }, [handleP1Pick, isLocalDev, phase, question, submitMathExecute, submitSpelling]);
+
+  const handleDevTriggerFail = useCallback(() => {
+    if (!isLocalDev || phase !== 'answering' || !question || p1AnsRef.current) return;
+    const isCampaign = Boolean(
+      (campaignConfig && campaignWordsRef.current.length > 0) || mathCampaignRef.current
+    );
+    if (isCampaign) {
+      statsRef.current.p1Wrong = Math.max(statsRef.current.p1Wrong, CAMPAIGN_MAX_WRONG - 1);
+      setCampaignWrongCount(statsRef.current.p1Wrong);
+    } else if (mode !== 'tribulation') {
+      const lowP1 = { ...p1Ref.current, hp: 1, shield: 0 };
+      p1Ref.current = lowP1;
+      setP1State(lowP1);
+    }
+
+    if (question.mode === 'spell_execute' && question.spellAnswer) {
+      submitSpelling(['!']);
+    } else if (question.mode === 'math_execute') {
+      submitMathExecute('9999999');
+    } else {
+      const wrongIdx = (question.correctIndex + 1) % Math.max(2, question.options.length);
+      handleP1Pick(wrongIdx);
+    }
+  }, [campaignConfig, handleP1Pick, isLocalDev, mode, phase, question, submitMathExecute, submitSpelling]);
+
   const timerRatio = timeLeftMs / roundDurationMs;
+  const p2DisplayName =
+    phantomShown && mode === 'tribulation' ? XINMO_PHANTOM_NAME : p2Profile.displayName;
+  const p2Skin = phantomShown && mode === 'tribulation' ? XINMO_PHANTOM_SKIN : p2Profile.skin;
   const p1HpPct = Math.max(0, Math.min(100, (p1State.hp / p1State.maxHp) * 100));
   const p2HpPct = Math.max(0, Math.min(100, (p2State.hp / p2State.maxHp) * 100));
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden">
+      {/* ===== 心魔试炼 · 全屏入场（铺满屏幕，非卡片） ===== */}
+      {mode === 'demon_trial' && !introDone && (
+        <DemonTrialIntro onDone={() => setIntroDone(true)} />
+      )}
+
+      {/* ===== 应劫过半 · 心魔现形 ===== */}
+      {phantomFlash && (
+        <>
+          <div className="xm-flash pointer-events-none fixed inset-0 z-[70]" />
+          <div className="pointer-events-none fixed inset-0 z-[71] flex items-center justify-center">
+            <div
+              className="xm-reveal font-serif-sc text-4xl md:text-6xl font-black tracking-[0.28em] text-red-50"
+              style={{
+                textShadow:
+                  '0 0 16px rgba(239,68,68,0.95), 0 0 46px rgba(153,27,27,0.95), 0 6px 28px rgba(0,0,0,0.95)',
+              }}
+            >
+              心魔现形
+            </div>
+          </div>
+        </>
+      )}
+
       {/* ===== TOP HUD BAR ===== */}
       <header className="relative z-30 w-full px-3 md:px-6 pt-3 pb-2 bg-gradient-to-b from-slate-950/95 via-slate-950/80 to-transparent">
         <div className="max-w-6xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 md:gap-5">
@@ -1302,9 +1807,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
               <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-amber-400/40 text-xs font-serif-sc font-bold text-amber-300 shadow whitespace-nowrap">
-                {campaignConfig && campaignProgress
-                  ? `第 ${campaignConfig.unit} 关 · ${campaignProgress.current + 1}/${campaignProgress.total} 题`
-                  : `第 ${roundNum} 回合`}
+                {mode === 'tribulation' && tribulationProgress
+                  ? `⚡ 应劫而升 · ${tribulationProgress.current + 1}/${tribulationProgress.total} 题${tribulationProgress.wrongIncluded > 0 ? `（含${tribulationProgress.wrongIncluded}错题）` : ''}`
+                  : campaignConfig && campaignProgress
+                    ? `第 ${campaignConfig.unit} 关 · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                    : mathCampaignProgress
+                      ? `第 ${mathCampaignProgress.stage} 关 · ${mathCampaignProgress.current + 1}/${mathCampaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                      : `第 ${roundNum} 回合`}
               </div>
               <button
                 onClick={onExit}
@@ -1349,12 +1858,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   </span>
                 )}
                 <span className="font-serif-sc font-bold text-sm md:text-base truncate text-white">
-                  {p2Profile.displayName}
+                  {p2DisplayName}
                 </span>
                 <span
                   className={`px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r ${p2Profile.realm.badgeGradient} text-slate-950 shrink-0 shadow`}
                 >
-                  {p2Profile.realm.fullName}
+                  {p2Profile.boss ? p2Profile.boss.difficultyLabel : p2Profile.realm.fullName}
                 </span>
               </div>
             </div>
@@ -1396,6 +1905,39 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Local-only Dev Quick-Test Bar (localhost / DEV only, stripped from prod) */}
+        {isLocalDev && mode !== 'local_pvp' && (
+          <div className="max-w-6xl mx-auto mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-bold">
+              🛠 本地快测
+            </span>
+            <button
+              disabled={phase !== 'answering'}
+              onClick={handleDevSkipToLast}
+              className="px-2.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-40 border border-amber-400/50 text-amber-200 font-bold transition cursor-pointer"
+              title="直接跳到本关最后 1 题并将 BOSS 血量降至 20（答完即走完整结算与破境流程）"
+            >
+              ⚡ 跳至最后1题
+            </button>
+            <button
+              disabled={phase !== 'answering' || !question}
+              onClick={handleDevAutoCorrect}
+              className="px-2.5 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 border border-emerald-400/50 text-emerald-200 font-bold transition cursor-pointer"
+              title="自动提交本题正确答案（含拼写/心算斩杀）"
+            >
+              ✅ 秒答本题
+            </button>
+            <button
+              disabled={phase !== 'answering' || !question}
+              onClick={handleDevTriggerFail}
+              className="px-2.5 py-0.5 rounded-md bg-rose-500/20 hover:bg-rose-500/35 disabled:opacity-40 border border-rose-400/50 text-rose-200 font-bold transition cursor-pointer"
+              title="直接触发本关第 4 次失误保存断点 / 或应劫失败（测 1 小时冷却）"
+            >
+              💥 测失败/断点
+            </button>
+          </div>
+        )}
       </header>
 
       {/* ===== CENTER ANIME XIANXIA STAGE ===== */}
@@ -1432,20 +1974,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         {mode === 'tribulation' && (
           <div className="absolute top-3 right-4 z-20 flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-950/85 border border-amber-400/70 text-xs font-extrabold text-amber-200 shadow-[0_0_20px_rgba(192,132,252,0.5)] animate-pulse">
             <Zap className="w-3.5 h-3.5 text-amber-300" />
-            <span>
-              第 {p1Profile.realm.majorIndex + 1} 重天劫 ·{' '}
-              {[
-                '青雷劫',
-                '紫霄雷劫',
-                '金丹天雷劫',
-                '元婴赤霄劫',
-                '化神九霄劫',
-                '炼虚天罚劫',
-                '合体神雷劫',
-                '大乘灭世劫',
-                '混沌飞升神劫',
-              ][p1Profile.realm.majorIndex] ?? '九霄雷劫'}
-            </span>
+            <span>应劫而升 · 零容错天劫（错一题即失败）</span>
           </div>
         )}
 
@@ -1547,6 +2076,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               skin={p1Profile.skin}
               weapon={p1Profile.weapon}
               showWeapon={Boolean(p1Profile.weapon)}
+              artifact={p1Profile.artifact}
+              showArtifact={Boolean(p1Profile.artifact)}
               side="left"
               animState={p1Anim}
               sizeClass="h-44 sm:h-56 md:h-68"
@@ -1558,28 +2089,57 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="mt-1 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-white/15 text-[11px] font-serif-sc text-cyan-200 flex items-center gap-1.5">
               <span>{p1Profile.skin.rarity}·{p1Profile.skin.name}</span>
               {p1Profile.weapon && (
-                <span className="text-amber-300 hidden sm:inline">⚔ {p1Profile.weapon.name}</span>
+                <span className="text-sky-300 hidden sm:inline">☁ {p1Profile.weapon.name}</span>
+              )}
+              {p1Profile.artifact && (
+                <span className="text-amber-300 hidden md:inline">✦ {p1Profile.artifact.name}</span>
               )}
             </div>
           </div>
 
           <div className="relative flex flex-col items-center">
             <HeroAuraDisplay
-              skin={p2Profile.skin}
+              skin={p2Skin}
               weapon={p2Profile.weapon}
               showWeapon={Boolean(p2Profile.weapon)}
+              artifact={p2Profile.artifact}
+              showArtifact={Boolean(p2Profile.artifact)}
               side="right"
+              isBoss={Boolean(p2Profile.boss)}
               animState={p2Anim}
-              sizeClass="h-44 sm:h-56 md:h-68"
+              sizeClass={
+                mode === 'demon_trial'
+                  ? 'h-56 sm:h-72 md:h-96'
+                  : p2Profile.boss
+                    ? 'h-48 sm:h-60 md:h-72'
+                    : 'h-44 sm:h-56 md:h-68'
+              }
               shieldActive={p2State.shield > 0}
               pet={p2Profile.pet}
               petDashing={p2PetDash}
               showPet={Boolean(p2Profile.pet)}
             />
             <div className="mt-1 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-white/15 text-[11px] font-serif-sc text-rose-200 flex items-center gap-1.5">
-              <span>{p2Profile.skin.rarity}·{p2Profile.skin.name}</span>
-              {p2Profile.weapon && (
-                <span className="text-amber-300 hidden sm:inline">⚔ {p2Profile.weapon.name}</span>
+              {phantomShown && mode === 'tribulation' ? (
+                <>
+                  <span className="text-amber-300 font-bold">心魔现形</span>
+                  <span>· {XINMO_PHANTOM_NAME}</span>
+                </>
+              ) : p2Profile.boss ? (
+                <>
+                  <span className="text-amber-300 font-bold">{p2Profile.boss.source}</span>
+                  <span>· {p2Profile.boss.name}（{p2Profile.boss.title}）</span>
+                </>
+              ) : (
+                <>
+                  <span>{p2Profile.skin.rarity}·{p2Profile.skin.name}</span>
+                  {p2Profile.weapon && (
+                    <span className="text-sky-300 hidden sm:inline">⚔ {p2Profile.weapon.name}</span>
+                  )}
+                  {p2Profile.artifact && (
+                    <span className="text-amber-300 hidden md:inline">✦ {p2Profile.artifact.name}</span>
+                  )}
+                </>
               )}
             </div>
           </div>

@@ -18,7 +18,7 @@ import {
 import { getPetById } from '../data/pets';
 import { ARENAS, getRealmByIndex } from '../data/realms';
 import { getSkinById } from '../data/skins';
-import { getWeaponById } from '../data/weapons';
+import { getArtifactById, getSpiritWeaponById, getWeaponById } from '../data/weapons';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { soundEngine } from '../engines/soundEngine';
 import { ArenaVfxEngine } from '../engines/vfxCanvas';
@@ -39,6 +39,7 @@ interface OnlineRoomPlayer {
   characterId: string;
   skinId: string;
   weaponId?: string;
+  artifactId?: string;
   petId?: string;
   realmIndex: number;
   hp: number;
@@ -104,6 +105,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
+    equippedArtifactId,
     equippedPetId,
     muted,
     toggleMute,
@@ -175,10 +177,19 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
       characterId: equippedCharacterId,
       skinId: equippedSkins[equippedCharacterId] ?? 'lin_t1',
       weaponId: equippedWeaponId,
+      artifactId: equippedArtifactId,
       petId: equippedPetId,
       realmIndex,
     }),
-    [equippedCharacterId, equippedPetId, equippedSkins, equippedWeaponId, playerName, realmIndex]
+    [
+      equippedArtifactId,
+      equippedCharacterId,
+      equippedPetId,
+      equippedSkins,
+      equippedWeaponId,
+      playerName,
+      realmIndex,
+    ]
   );
 
   const pushFloatingText = useCallback(
@@ -438,12 +449,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
 
         const myStats = stats[seat];
         const opp = seat === 'p1' ? finalRoom.p2 : finalRoom.p1;
-        const expGained = iWon ? 80 + myStats.correct * 7 : 35 + myStats.correct * 3;
-        const stonesGained = iWon ? 70 + myStats.maxCombo * 6 : 25;
+        const stonesGained = iWon ? 70 + myStats.maxCombo * 6 : 0;
 
         applyMatchRewards({
           won: iWon,
-          expGained,
           stonesGained,
           maxCombo: myStats.maxCombo,
           isTribulation: false,
@@ -457,7 +466,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
           p1Wrong: myStats.wrong,
           p1MaxCombo: myStats.maxCombo,
           p1FastestMs: myStats.fastestMs,
-          expGained,
+          expGained: 0,
           stonesGained,
           wrongWordsThisMatch: myStats.wrongWords,
           wrongReviewsThisMatch: wrongReviewsRef.current,
@@ -841,11 +850,13 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const me = mySeat === 'p1' ? room.p1 : room.p2;
   const opp = mySeat === 'p1' ? room.p2 : room.p1;
   const mySkin = getSkinById(me.skinId);
-  const myWeapon = getWeaponById(me.weaponId);
+  const myWeapon = getSpiritWeaponById(me.weaponId) ?? getWeaponById(me.weaponId);
+  const myArtifact = getArtifactById(me.artifactId);
   const myPet = getPetById(me.petId);
   const myRealm = getRealmByIndex(me.realmIndex);
   const oppSkin = getSkinById(opp.skinId);
-  const oppWeapon = getWeaponById(opp.weaponId);
+  const oppWeapon = getSpiritWeaponById(opp.weaponId) ?? getWeaponById(opp.weaponId);
+  const oppArtifact = getArtifactById(opp.artifactId);
   const oppPet = getPetById(opp.petId);
   const oppRealm = getRealmByIndex(opp.realmIndex);
 
@@ -1037,6 +1048,8 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               skin={mySkin}
               weapon={myWeapon}
               showWeapon={Boolean(myWeapon)}
+              artifact={myArtifact}
+              showArtifact={Boolean(myArtifact)}
               side="left"
               animState={leftAnim}
               sizeClass="h-44 sm:h-56 md:h-68"
@@ -1047,7 +1060,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             <div className="mt-1 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-white/15 text-[11px] font-serif-sc text-cyan-200 flex items-center gap-1.5">
               <span>{mySkin.rarity}·{mySkin.name}</span>
               {myWeapon && (
-                <span className="text-amber-300 hidden sm:inline">⚔ {myWeapon.name}</span>
+                <span className="text-sky-300 hidden sm:inline">⚔ {myWeapon.name}</span>
+              )}
+              {myArtifact && (
+                <span className="text-amber-300 hidden md:inline">✦ {myArtifact.name}</span>
               )}
             </div>
           </div>
@@ -1057,17 +1073,23 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               skin={oppSkin}
               weapon={oppWeapon}
               showWeapon={Boolean(oppWeapon)}
+              artifact={oppArtifact}
+              showArtifact={Boolean(oppArtifact)}
               side="right"
               animState={rightAnim}
               sizeClass="h-44 sm:h-56 md:h-68"
               shieldActive={opp.shield > 0}
               pet={oppPet}
+              domain={null}
               showPet={Boolean(oppPet)}
             />
             <div className="mt-1 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-white/15 text-[11px] font-serif-sc text-rose-200 flex items-center gap-1.5">
               <span>{oppSkin.rarity}·{oppSkin.name}</span>
               {oppWeapon && (
-                <span className="text-amber-300 hidden sm:inline">⚔ {oppWeapon.name}</span>
+                <span className="text-sky-300 hidden sm:inline">⚔ {oppWeapon.name}</span>
+              )}
+              {oppArtifact && (
+                <span className="text-amber-300 hidden md:inline">✦ {oppArtifact.name}</span>
               )}
             </div>
           </div>

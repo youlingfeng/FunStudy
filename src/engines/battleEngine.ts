@@ -1,14 +1,31 @@
-import { CHARACTERS, getCharacterById } from '../data/characters';
-import { getPetById, PETS } from '../data/pets';
-import { getRealmByIndex } from '../data/realms';
-import { getSkinById, SKINS } from '../data/skins';
-import { getWeaponById, WEAPONS } from '../data/weapons';
+import {
+  getEnglishCampaignBoss,
+  getMathCampaignBoss,
+  getTribulationBoss,
+} from '../data/bosses';
+import { getCharacterById } from '../data/characters';
+import { getPetById } from '../data/pets';
+import { FAIR_BASE_ATTACK, FAIR_BASE_HP, FAIR_CRIT_WINDOW_MS, getRealmByIndex } from '../data/realms';
+import { getSkinById } from '../data/skins';
+import {
+  XINMO_PHANTOM_ART,
+  XINMO_PHANTOM_NAME,
+  XINMO_PHANTOM_PALETTE,
+} from '../data/xinmoPhantom';
+import {
+  getArtifactById,
+  getSpiritWeaponById,
+} from '../data/weapons';
 import type {
   BattleMode,
+  CampaignStageConfig,
   CharacterDef,
+  DemonBossDef,
+  MathGradeId,
   PetDef,
   RealmStage,
   SkinDef,
+  SubjectId,
   WeaponDef,
 } from '../types/game';
 
@@ -18,8 +35,11 @@ export interface FighterProfile {
   character: CharacterDef;
   skin: SkinDef;
   weapon: WeaponDef | null;
+  artifact: WeaponDef | null;
   pet: PetDef | null;
   realm: RealmStage;
+  /** Optional Shanhaijing / Primordial Chaos Demon Boss metadata (used in campaign & tribulation!) */
+  boss?: DemonBossDef | null;
   maxHp: number;
   baseAttack: number;
   critBonusTotal: number;
@@ -86,32 +106,32 @@ export function buildPlayerFighter(params: {
   characterId: string;
   skinId: string;
   weaponId?: string | null;
+  artifactId?: string | null;
   petId?: string | null;
   realmIndex: number;
 }): FighterProfile {
   const character = getCharacterById(params.characterId);
   const skin = getSkinById(params.skinId);
-  const weapon = getWeaponById(params.weaponId);
+  const weapon = getSpiritWeaponById(params.weaponId);
+  const artifact = getArtifactById(params.artifactId);
   const pet = getPetById(params.petId);
   const realm = getRealmByIndex(params.realmIndex);
 
-  const skinAtkMult = 1 + (skin.atkBonusPct || 0) / 100;
-  const wpAtk = weapon?.attackBonus ?? 0;
-  const wpCrit = weapon?.critBonus ?? 0;
-  const totalBaseAttack = Math.round((realm.baseAttack * character.atkBonus + wpAtk) * skinAtkMult);
-
+  // Pure fair combat baseline — cosmetics (character/skin/weapon/artifact/pet/realm) grant ZERO ATK/HP/crit bonuses!
   return {
     side: params.side,
     displayName: params.displayName,
     character,
     skin,
     weapon,
+    artifact,
     pet,
     realm,
-    maxHp: Math.round(realm.maxHp * character.hpBonus),
-    baseAttack: totalBaseAttack,
-    critBonusTotal: character.critBonus + wpCrit,
-    critWindowMs: realm.critWindowMs,
+    boss: null,
+    maxHp: FAIR_BASE_HP,
+    baseAttack: FAIR_BASE_ATTACK,
+    critBonusTotal: 0,
+    critWindowMs: FAIR_CRIT_WINDOW_MS,
     isAi: false,
     aiAccuracy: 0,
     aiMinDelayMs: 0,
@@ -119,56 +139,111 @@ export function buildPlayerFighter(params: {
   };
 }
 
-const AI_TITLES = ['蓬莱散修', '蜀山剑侍', '昆仑问道者', '青冥道友', '太虚真传', '天剑阁弟子'];
+function bossToVirtualSkin(boss: DemonBossDef): SkinDef {
+  return {
+    id: boss.id,
+    characterId: 'demon_boss',
+    name: boss.name,
+    rarity: boss.tier >= 7 ? '神品' : boss.tier >= 5 ? '仙品' : boss.tier >= 4 ? '天品' : boss.tier >= 3 ? '地品' : boss.tier >= 2 ? '玄品' : '凡品',
+    vfxTier: Math.min(6, Math.max(1, boss.tier)) as 1 | 2 | 3 | 4 | 5 | 6,
+    atkBonusPct: 0,
+    vfxDesc: boss.lore,
+    description: boss.lore,
+    imageUrl: boss.imageUrl,
+    price: 0,
+    palette: boss.palette,
+  };
+}
 
 export function buildAiOpponent(params: {
   mode: BattleMode;
   playerRealmIndex: number;
   playerCharacterId: string;
+  subjectId?: SubjectId;
+  campaignConfig?: CampaignStageConfig | null;
+  mathGradeId?: MathGradeId;
+  mathStage?: number;
 }): FighterProfile {
-  const { mode, playerRealmIndex, playerCharacterId } = params;
+  const { mode, playerRealmIndex, subjectId, campaignConfig, mathGradeId, mathStage = 1 } = params;
+  const playerRealm = getRealmByIndex(playerRealmIndex);
+  const baseChar = getCharacterById('mo_chen');
 
+  // 1. 应劫而升 (Tribulation) — Mythic Chaos Demon Sovereign scaling with realm!
   if (mode === 'tribulation') {
-    const bossRealm = getRealmByIndex(Math.min(26, playerRealmIndex + 1));
-    const bossChar = getCharacterById('mo_chen');
-    const bossSkin = getSkinById('mo_t5');
-    const bossWeapon = WEAPONS[Math.min(WEAPONS.length - 1, Math.floor(bossRealm.majorIndex / 2) + 2)];
-    const bossPet = PETS[Math.min(PETS.length - 1, Math.floor(bossRealm.majorIndex / 2) + 2)];
+    const boss = getTribulationBoss(playerRealm.majorIndex);
+    const bossSkin = bossToVirtualSkin(boss);
+    const nextRealm = getRealmByIndex(playerRealmIndex + 1);
     return {
       side: 'right',
-      displayName: `${bossRealm.majorName}天劫 · 墨尘心魔`,
-      character: bossChar,
+      displayName: `应劫邪魔 · ${boss.name}`,
+      character: {
+        ...baseChar,
+        name: boss.name,
+        title: boss.title,
+        sect: boss.source,
+        ultimate: {
+          id: 'ult_chaos_tribulation',
+          name: '混沌劫雷破',
+          subtitle: `${boss.name} · 劫威降世`,
+          description: boss.lore,
+          damageMultiplier: 2.0,
+          vfxType: boss.palette.vfxType,
+        },
+      },
       skin: bossSkin,
-      weapon: bossWeapon,
-      pet: bossPet,
-      realm: bossRealm,
-      maxHp: Math.round(bossRealm.maxHp * 1.18),
-      baseAttack: Math.round(bossRealm.baseAttack * 1.02 + bossWeapon.attackBonus * 0.5),
-      critBonusTotal: bossChar.critBonus,
-      critWindowMs: bossRealm.critWindowMs,
+      weapon: null,
+      artifact: null,
+      pet: null,
+      realm: nextRealm,
+      boss,
+      maxHp: FAIR_BASE_HP,
+      baseAttack: FAIR_BASE_ATTACK,
+      critBonusTotal: 0,
+      critWindowMs: FAIR_CRIT_WINDOW_MS,
       isAi: true,
-      aiAccuracy: Math.min(0.86, 0.64 + bossRealm.majorIndex * 0.03),
-      aiMinDelayMs: Math.max(2100, 3900 - bossRealm.majorIndex * 180),
-      aiMaxDelayMs: Math.max(4600, 7400 - bossRealm.majorIndex * 220),
+      aiAccuracy: Math.min(0.84, 0.62 + playerRealm.majorIndex * 0.025),
+      aiMinDelayMs: Math.max(2400, 4200 - playerRealm.majorIndex * 140),
+      aiMaxDelayMs: Math.max(4800, 7400 - playerRealm.majorIndex * 160),
     };
   }
 
+  // 2. 错词心魔斩除
   if (mode === 'demon_trial') {
-    const realm = getRealmByIndex(playerRealmIndex);
-    const demonChar = getCharacterById('lin_qingfeng');
-    const demonSkin = getSkinById('lin_t3');
+    const baseBoss = getTribulationBoss(Math.max(0, Math.min(4, playerRealm.majorIndex)));
+    // 心魔试炼固定登场「心魔虚影」：沿用当前境界梯度的品阶，但不再显示应劫邪魔的名号
+    const boss: DemonBossDef = {
+      ...baseBoss,
+      id: 'xinmo_shadow',
+      name: XINMO_PHANTOM_NAME,
+      title: '错词心魔',
+      source: '心魔试炼',
+      difficultyLabel: `${baseBoss.tier}阶 · 错词心魔`,
+      lore: '由未斩之错词所化，无面无形，借君怯念成形。',
+    };
+    const phantomSkin: SkinDef = {
+      ...bossToVirtualSkin(boss),
+      imageUrl: XINMO_PHANTOM_ART,
+      palette: XINMO_PHANTOM_PALETTE,
+    };
     return {
       side: 'right',
-      displayName: '错词心魔 · 墨影',
-      character: demonChar,
-      skin: demonSkin,
-      weapon: WEAPONS[1],
+      displayName: XINMO_PHANTOM_NAME,
+      character: {
+        ...baseChar,
+        name: XINMO_PHANTOM_NAME,
+        title: '错词心魔',
+        sect: '心魔试炼',
+      },
+      skin: phantomSkin,
+      weapon: null,
+      artifact: null,
       pet: null,
-      realm,
-      maxHp: Math.round(realm.maxHp * 0.92),
-      baseAttack: Math.round(realm.baseAttack * 0.9),
-      critBonusTotal: demonChar.critBonus,
-      critWindowMs: realm.critWindowMs,
+      realm: playerRealm,
+      boss,
+      maxHp: FAIR_BASE_HP,
+      baseAttack: FAIR_BASE_ATTACK,
+      critBonusTotal: 0,
+      critWindowMs: FAIR_CRIT_WINDOW_MS,
       isAi: true,
       aiAccuracy: 0.56,
       aiMinDelayMs: 3600,
@@ -176,32 +251,48 @@ export function buildAiOpponent(params: {
     };
   }
 
-  const otherChars = CHARACTERS.filter((c) => c.id !== playerCharacterId);
-  const chosenChar = otherChars[Math.floor(Math.random() * otherChars.length)] ?? CHARACTERS[1];
-  const charSkins = SKINS.filter((s) => s.characterId === chosenChar.id);
-  const aiRealm = getRealmByIndex(playerRealmIndex);
-  const maxTierIdx = Math.min(charSkins.length - 1, Math.max(1, aiRealm.majorIndex + 1));
-  const chosenSkin = charSkins[Math.floor(Math.random() * (maxTierIdx + 1))] ?? getSkinById(chosenChar.defaultSkinId);
-  const chosenWeapon = aiRealm.index >= 1 ? WEAPONS[Math.min(WEAPONS.length - 1, Math.floor(aiRealm.majorIndex / 2))] : null;
-  const chosenPet = aiRealm.index >= 2 ? PETS[Math.floor(Math.random() * Math.min(PETS.length, aiRealm.majorIndex + 1))] : null;
-  const prefix = AI_TITLES[Math.floor(Math.random() * AI_TITLES.length)];
+  // 3. 单人问道闯关 (English Unit Campaign OR Math Stage Campaign) -> Escalating Shanhaijing / Chaos Demon BOSS!
+  const boss: DemonBossDef =
+    campaignConfig
+      ? getEnglishCampaignBoss(campaignConfig.bookId, campaignConfig.unit, campaignConfig.maxUnits)
+      : subjectId === 'math' && mathGradeId
+        ? getMathCampaignBoss(mathGradeId, mathStage)
+        : getEnglishCampaignBoss('primary', 1, 14);
+
+  const bossSkin = bossToVirtualSkin(boss);
+  const difficultyIdx = boss.tier - 1;
 
   return {
     side: 'right',
-    displayName: `${prefix} · ${chosenChar.name}`,
-    character: chosenChar,
-    skin: chosenSkin,
-    weapon: chosenWeapon,
-    pet: chosenPet,
-    realm: aiRealm,
-    maxHp: Math.round(aiRealm.maxHp * chosenChar.hpBonus * 0.98),
-    baseAttack: Math.round(aiRealm.baseAttack * chosenChar.atkBonus * 0.95 + (chosenWeapon?.attackBonus ?? 0) * 0.4),
-    critBonusTotal: chosenChar.critBonus,
-    critWindowMs: aiRealm.critWindowMs,
+    displayName: `${boss.difficultyLabel} · ${boss.name}`,
+    character: {
+      ...baseChar,
+      name: boss.name,
+      title: boss.title,
+      sect: boss.source,
+      ultimate: {
+        id: `ult_${boss.id}`,
+        name: `${boss.name}凶煞破`,
+        subtitle: boss.title,
+        description: boss.lore,
+        damageMultiplier: 2.0,
+        vfxType: boss.palette.vfxType,
+      },
+    },
+    skin: bossSkin,
+    weapon: null,
+    artifact: null,
+    pet: null,
+    realm: playerRealm,
+    boss,
+    maxHp: FAIR_BASE_HP,
+    baseAttack: FAIR_BASE_ATTACK,
+    critBonusTotal: 0,
+    critWindowMs: FAIR_CRIT_WINDOW_MS,
     isAi: true,
-    aiAccuracy: Math.min(0.82, 0.55 + aiRealm.majorIndex * 0.035),
-    aiMinDelayMs: Math.max(2400, 4400 - aiRealm.majorIndex * 180),
-    aiMaxDelayMs: Math.max(5200, 7900 - aiRealm.majorIndex * 200),
+    aiAccuracy: Math.min(0.8, 0.52 + difficultyIdx * 0.045),
+    aiMinDelayMs: Math.max(2500, 4600 - difficultyIdx * 260),
+    aiMaxDelayMs: Math.max(5200, 8200 - difficultyIdx * 340),
   };
 }
 
@@ -252,45 +343,22 @@ function buildStrike(params: {
     mult *= 1.55;
   }
   if (isCrit) {
-    mult *= 1.35 + attackerProfile.critBonusTotal;
+    mult *= 1.35;
   }
 
-  const variance = 0.95 + Math.random() * 0.1;
+  const variance = 0.96 + Math.random() * 0.08;
   const rawDamage = Math.max(6, Math.round(attackerProfile.baseAttack * mult * variance));
 
-  let healAmount = 0;
-  let shieldGained = 0;
-  let mpRefund = 0;
-  if (isUltimate) {
-    if (attackerProfile.character.ultimate.healPercent) {
-      healAmount = Math.round(attackerRuntime.maxHp * attackerProfile.character.ultimate.healPercent);
-    }
-    if (attackerProfile.character.ultimate.shieldAmount) {
-      shieldGained = Math.round(
-        attackerRuntime.maxHp * attackerProfile.character.ultimate.shieldAmount
-      );
-    }
-    if (attackerProfile.character.ultimate.mpRefund) {
-      mpRefund = attackerProfile.character.ultimate.mpRefund;
-    }
-  }
-
-  // Spirit Pet Assist only if a Spirit Pet is equipped!
+  // Cosmetics (pets/weapons/characters) provide pure visual VFX — NO extra heal, shield, MP, or bonus damage!
   const pet = attackerProfile.pet;
   const petAssist: PetAssistAction | undefined =
     !isCounter && pet
       ? {
           pet,
-          damage:
-            pet.bonusDamageRatio > 0
-              ? Math.max(3, Math.round(attackerProfile.baseAttack * pet.bonusDamageRatio))
-              : 0,
-          heal:
-            pet.healPercent > 0
-              ? Math.max(4, Math.round(attackerRuntime.maxHp * pet.healPercent))
-              : 0,
-          shield: pet.shieldFlat,
-          mpBonus: pet.mpBonus,
+          damage: 0,
+          heal: 0,
+          shield: 0,
+          mpBonus: 0,
         }
       : undefined;
 
@@ -304,9 +372,9 @@ function buildStrike(params: {
     isUltimate,
     isCounter,
     isSpellExecute,
-    healAmount,
-    shieldGained,
-    mpRefund,
+    healAmount: 0,
+    shieldGained: 0,
+    mpRefund: 0,
     skillName: isUltimate
       ? attackerProfile.character.ultimate.name
       : isSpellExecute && !isCounter
@@ -316,9 +384,7 @@ function buildStrike(params: {
           : isCrit
             ? `${wpEffectLabel}·会心`
             : wpEffectLabel,
-    mpGain: isUltimate
-      ? mpRefund
-      : (isSpellExecute ? 40 : isCounter ? 15 : isCrit ? 32 : 25) + (petAssist?.mpBonus ?? 0),
+    mpGain: isUltimate ? 0 : isSpellExecute ? 40 : isCounter ? 15 : isCrit ? 32 : 25,
     mpSpent: isUltimate ? 100 : 0,
     comboAfter: nextCombo,
     petAssist,

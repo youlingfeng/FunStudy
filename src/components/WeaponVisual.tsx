@@ -425,73 +425,27 @@ export const WeaponVisual: React.FC<WeaponVisualProps> = ({
           </filter>
         </defs>
 
-        {/* Tier 3+ Outer Rotating Halo */}
-        {tier >= 3 && (
-          <g className="origin-center anim-spin-slow">
-            <circle
-              cx="60"
-              cy="60"
-              r={44 + tier * 2}
-              fill="none"
-              stroke={weapon.accentColor}
-              strokeWidth={tier >= 5 ? '2.2' : '1.4'}
-              strokeDasharray={tier >= 5 ? '14 7' : '8 7'}
-              opacity={tier >= 4 ? '0.8' : '0.55'}
-            />
-            {tier >= 4 && (
-              <>
-                <circle cx="60" cy={16 - tier * 2} r={tier >= 6 ? '3.6' : '2.6'} fill={weapon.secondaryColor} />
-                <circle cx="60" cy={104 + tier * 2} r={tier >= 6 ? '3.6' : '2.6'} fill={weapon.accentColor} />
-              </>
-            )}
-          </g>
-        )}
-
-        {/* Tier 5+ Inner Counter-Rotating Star Polygon */}
-        {tier >= 5 && (
-          <g className="origin-center anim-spin-reverse">
-            <polygon
-              points="60,14 71,48 106,60 71,72 60,106 49,72 14,60 49,48"
-              fill="none"
-              stroke={tier >= 6 ? '#fde047' : weapon.secondaryColor}
-              strokeWidth="1.5"
-              opacity="0.78"
-            />
-          </g>
-        )}
-
-        {/* Artifact / Flying Sword Main Visual */}
-        {renderShape()}
-
-        {/* Tier 3+ Sparkle Stars */}
-        {tier >= 3 && !compact && (
-          <>
-            <path
-              d="M20,22 L22,16 L24,22 L30,24 L24,26 L22,32 L20,26 L14,24 Z"
-              fill={weapon.secondaryColor}
-              className="animate-pulse"
-            />
-            {tier >= 5 && (
-              <path
-                d="M94,88 L96,82 L98,88 L104,90 L98,92 L96,98 L94,92 L88,90 Z"
-                fill="#fde047"
-                className="animate-pulse"
-              />
-            )}
-          </>
-        )}
+        {/* Artifact SVG or High-Res PNG Spirit Weapon */}
+        {!weapon.imageUrl && renderShape()}
       </svg>
 
-      {/* Tier 3+ Animated Shimmer Sweep Overlay */}
-      {tier >= 3 && !compact && (
-        <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-          <div
-            className="w-10 h-full anim-blade-shimmer blur-sm"
-            style={{
-              background: `linear-gradient(90deg, transparent, ${weapon.secondaryColor}88, transparent)`,
-            }}
-          />
-        </div>
+      {/* High-Res PNG Underfoot Flying Mount or Artifact Overlay */}
+      {weapon.imageUrl && (
+        <img
+          src={weapon.imageUrl}
+          alt={weapon.name}
+          className={`absolute z-20 object-contain pointer-events-none select-none ${
+            weapon.category === 'flying_sword' ? 'w-[96%] h-[88%]' : 'h-[92%] w-auto'
+          }`}
+          style={{
+            filter:
+              tier >= 5
+                ? `drop-shadow(0 0 8px ${weapon.accentColor}) drop-shadow(0 0 18px ${weapon.glowColor})`
+                : tier >= 3
+                  ? `drop-shadow(0 0 7px ${weapon.glowColor})`
+                  : 'drop-shadow(0 3px 6px rgba(0,0,0,0.65))',
+          }}
+        />
       )}
     </div>
   );

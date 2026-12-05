@@ -84,6 +84,104 @@
   100% { transform: scaleX(-1) translate(-36px, 34px) rotate(-28deg); opacity: 0.4; }
 }
 
+/* Native left-facing Shanhaijing / Chaos Demon BOSS animations (no scaleX mirror!) */
+@keyframes boss-idle {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-8px) scale(1.02); }
+}
+
+@keyframes boss-attack {
+  0% { transform: translateX(0) scale(1); }
+  25% { transform: translateX(22px) rotate(4deg) scale(0.98); }
+  55% { transform: translateX(-155px) rotate(-6deg) scale(1.1); }
+  80% { transform: translateX(-120px) rotate(-2deg) scale(1.04); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes boss-ult {
+  0% { transform: translate(0, 0) scale(1); }
+  25% { transform: translate(18px, -28px) scale(1.08); }
+  55% { transform: translate(-200px, -12px) scale(1.18); }
+  80% { transform: translate(-150px, 0) scale(1.06); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes boss-hit {
+  0% { transform: translateX(0); opacity: 1; }
+  20% { transform: translateX(28px) rotate(8deg); opacity: 0.72; }
+  45% { transform: translateX(12px) rotate(3deg); opacity: 1; }
+  70% { transform: translateX(20px) rotate(5deg); opacity: 0.85; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes boss-defeat {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(36px, 34px) rotate(28deg); opacity: 0.35; }
+}
+
+.anim-idle-boss { animation: boss-idle 2.8s ease-in-out infinite; }
+.anim-attack-boss { animation: boss-attack 0.65s ease-out; }
+.anim-ult-boss { animation: boss-ult 0.9s ease-out; }
+.anim-hit-boss { animation: boss-hit 0.45s ease-out; }
+.anim-defeat-boss { animation: boss-defeat 0.8s ease-out forwards; }
+
+/* ===== Transparent Glass Conduit · Flowing Liquid Gold Spirit Qi ===== */
+@keyframes liquid-gold-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 220% 50%; }
+}
+
+@keyframes liquid-wave-drift {
+  0% { transform: translateX(-50%); }
+  100% { transform: translateX(0%); }
+}
+
+@keyframes liquid-bubble-pulse {
+  0%, 100% { opacity: 0.72; transform: scale(0.92); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+.anim-liquid-gold {
+  background-size: 220% 100%;
+  animation: liquid-gold-flow 10.5s linear infinite;
+}
+
+.anim-liquid-wave {
+  animation: liquid-wave-drift 8.5s linear infinite;
+}
+
+.anim-liquid-tip {
+  animation: liquid-bubble-pulse 2.8s ease-in-out infinite;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ===== Underfoot Wind-Riding Flying Mount Hover & Cloud Stream ===== */
+@keyframes mount-hover-float {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.02); }
+}
+
+@keyframes wind-stream-pass {
+  0% { transform: translateX(18px); opacity: 0; }
+  30% { opacity: 0.85; }
+  100% { transform: translateX(-34px); opacity: 0; }
+}
+
+.anim-mount-hover {
+  animation: mount-hover-float 2.6s ease-in-out infinite;
+}
+
+.anim-wind-stream {
+  animation: wind-stream-pass 1.9s ease-out infinite;
+}
+
 @keyframes pet-float-left {
   0%, 100% { transform: translateY(0px) rotate(-2deg); }
   50% { transform: translateY(-11px) rotate(3deg); }
@@ -104,16 +202,6 @@
   0% { transform: scaleX(-1) translate(0, 0) scale(1); }
   45% { transform: scaleX(-1) translate(65px, -18px) scale(1.22); }
   100% { transform: scaleX(-1) translate(0, 0) scale(1); }
-}
-
-@keyframes spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes spin-reverse {
-  from { transform: rotate(360deg); }
-  to { transform: rotate(0deg); }
 }
 
 @keyframes arena-shake {
@@ -156,16 +244,8 @@
   50% { transform: translateY(-9px) rotate(2deg); }
 }
 
-@keyframes blade-shimmer {
-  0% { transform: translateX(-130%) rotate(25deg); opacity: 0; }
-  35% { opacity: 0.9; }
-  65% { opacity: 0.9; }
-  100% { transform: translateX(180%) rotate(25deg); opacity: 0; }
-}
-
 .anim-mote-rise { animation: mote-rise 2.4s ease-out infinite; }
 .anim-weapon-float { animation: weapon-float 2.6s ease-in-out infinite; }
-.anim-blade-shimmer { animation: blade-shimmer 2.4s ease-in-out infinite; }
 
 /* ===== Modular 2D Skeletal Arm & Ribbon Keyframes ===== */
 @keyframes arm-idle-sway {
@@ -235,14 +315,474 @@
 .anim-pet-right { animation: pet-float-right 2.5s ease-in-out infinite; }
 .anim-pet-dash-left { animation: pet-dash-left 0.55s ease-out forwards; }
 .anim-pet-dash-right { animation: pet-dash-right 0.55s ease-out forwards; }
-.anim-spin-slow { animation: spin-slow 12s linear infinite; }
-.anim-spin-reverse { animation: spin-reverse 9s linear infinite; }
 .anim-arena-shake { animation: arena-shake 0.38s ease-out; }
 .anim-float-damage { animation: float-damage 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .anim-cutin { animation: cutin-slide 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .anim-pulse-aura { animation: pulse-aura 2.2s ease-in-out infinite; }
 
+/* ===== Skin-exclusive VFX · 绯樱流霞 (sakura) ===== */
+@keyframes sakura-glow {
+  0%, 100% { transform: rotate(0deg) scale(1); opacity: 0.45; }
+  50% { transform: rotate(180deg) scale(1.08); opacity: 0.7; }
+}
+@keyframes sakura-orbit {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scaleX(1); opacity: 0.25; }
+  50% { opacity: 0.7; }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scaleX(1); opacity: 0.25; }
+}
+@keyframes sakura-fall {
+  0% { transform: translate(0, -10px) rotate(0deg) scale(0.6); opacity: 0; }
+  12% { opacity: 0.95; }
+  50% { transform: translate(var(--petal-drift), 55%) rotate(200deg) scale(1); }
+  88% { opacity: 0.8; }
+  100% { transform: translate(calc(var(--petal-drift) * -0.5), 112%) rotate(420deg) scale(0.85); opacity: 0; }
+}
+@keyframes sakura-surface-petal {
+  0% { transform: translate(0, 0) rotate(0deg) scale(0.7); opacity: 0; }
+  20% { opacity: 0.9; }
+  80% { opacity: 0.75; }
+  100% { transform: translate(14px, -26px) rotate(180deg) scale(1); opacity: 0; }
+}
+.anim-sakura-glow { animation: sakura-glow 8s linear infinite; }
+.anim-sakura-orbit { animation: sakura-orbit 10s linear infinite; }
+.anim-sakura-fall {
+  animation: sakura-fall 5.8s linear infinite;
+  border-radius: 60% 10% 60% 10%;
+}
+.anim-sakura-surface-petal {
+  animation: sakura-surface-petal 4.6s ease-in-out infinite;
+  border-radius: 60% 10% 60% 10%;
+}
+
+/* ===== Skin-exclusive VFX · 业火金莲 (lotus_flame) ===== */
+@keyframes lotus-glow {
+  0%, 100% { transform: scale(1); opacity: 0.42; }
+  50% { transform: scale(1.09); opacity: 0.72; }
+}
+@keyframes lotus-flame {
+  0% { transform: translateY(0) scaleY(1) skewX(0deg); opacity: 0; }
+  20% { opacity: 0.75; }
+  60% { transform: translateY(-24%) scaleY(1.25) skewX(8deg); opacity: 0.85; }
+  100% { transform: translateY(-52%) scaleY(0.9) skewX(-10deg); opacity: 0; }
+}
+@keyframes lotus-breathe {
+  0%, 100% { opacity: 0.55; transform: translateX(-50%) scale(0.94); }
+  50% { opacity: 0.95; transform: translateX(-50%) scale(1.06); }
+}
+@keyframes lotus-petal {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@keyframes lotus-ember {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  15% { opacity: 0.95; }
+  100% { transform: translate(var(--ember-drift), -92%) scale(1.1); opacity: 0; }
+}
+.anim-lotus-glow { animation: lotus-glow 4.6s ease-in-out infinite; }
+.anim-lotus-flame {
+  animation: lotus-flame 4s ease-in-out infinite;
+  filter: blur(3px);
+  border-radius: 60% 10% 60% 10%;
+}
+.anim-lotus-breathe { animation: lotus-breathe 3.8s ease-in-out infinite; }
+.anim-lotus-petal { animation: lotus-petal 2.6s ease-in-out infinite; }
+.anim-lotus-ember {
+  animation: lotus-ember 4s linear infinite;
+  border-radius: 60% 10% 60% 10%;
+}
+
+/* ===== Skin-exclusive VFX · 红袖霓裳 (crimson_ember) ===== */
+@keyframes crimson-halo {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50% { transform: scale(1.08); opacity: 0.58; }
+}
+@keyframes crimson-ember {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  18% { opacity: 0.9; }
+  100% { transform: translate(var(--crimson-drift), -88%) scale(1.05); opacity: 0; }
+}
+.anim-crimson-halo { animation: crimson-halo 5.4s ease-in-out infinite; }
+.anim-crimson-ember {
+  animation: crimson-ember 4.8s linear infinite;
+  border-radius: 60% 10% 60% 10%;
+}
+
+/* ===== Skin-exclusive VFX · 冰魄瑶姬 (frost_moon) ===== */
+@keyframes frost-halo {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(1.1); opacity: 0.7; }
+}
+@keyframes frost-ring {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(0.96); opacity: 0.25; }
+  50% { opacity: 0.62; }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1.04); opacity: 0.25; }
+}
+@keyframes frost-fall {
+  0% { transform: translate(0, -8px) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.9; }
+  100% { transform: translate(var(--frost-drift), 105%) rotate(220deg); opacity: 0; }
+}
+.anim-frost-halo { animation: frost-halo 5.8s ease-in-out infinite; }
+.anim-frost-ring { animation: frost-ring 16s linear infinite; }
+.anim-frost-fall { animation: frost-fall 6.4s linear infinite; }
+
+/* ===== Skin-exclusive VFX · 幽月灵狐 (moon_fox) ===== */
+@keyframes moon-orbit {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(0.96); opacity: 0.2; }
+  50% { opacity: 0.62; }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1.04); opacity: 0.2; }
+}
+@keyframes moon-spark {
+  0%, 100% { transform: translate(0, 0) scale(0.7); opacity: 0.1; }
+  35% { opacity: 0.95; }
+  70% { transform: translate(var(--moon-drift), -22px) scale(1.15); opacity: 0.7; }
+}
+.anim-moon-orbit { animation: moon-orbit 14s linear infinite; }
+.anim-moon-spark { animation: moon-spark 4.6s ease-in-out infinite; }
+
+/* ===== Skin-exclusive VFX · 九天凤皇神衣 (phoenix_flame) ===== */
+@keyframes phoenix-wing {
+  0%, 100% { transform: rotate(-8deg) scale(1); opacity: 0.45; }
+  50% { transform: rotate(8deg) scale(1.1); opacity: 0.78; }
+}
+@keyframes phoenix-feather {
+  0% { transform: translate(0, 0) rotate(-12deg) scaleY(0.7); opacity: 0; }
+  20% { opacity: 0.95; }
+  100% { transform: translate(var(--phoenix-drift), -78%) rotate(14deg) scaleY(1.1); opacity: 0; }
+}
+.anim-phoenix-wing { animation: phoenix-wing 6.2s ease-in-out infinite; }
+.anim-phoenix-feather {
+  animation: phoenix-feather 4.4s linear infinite;
+  border-radius: 60% 10% 60% 10%;
+}
+
+/* ===== Realm Domain · 青岚引气 (domain_qinglan) ===== */
+@keyframes ql-spin { to { transform: rotate(360deg); } }
+@keyframes ql-puff {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.3; }
+  50%      { transform: translate(-50%, -50%) scale(1.26); opacity: 0.62; }
+}
+@keyframes ql-pool {
+  0%, 100% { transform: translateX(-50%) scale(0.94); opacity: 0.4; }
+  50%      { transform: translateX(-50%) scale(1.06); opacity: 0.62; }
+}
+@keyframes ql-halo {
+  0%   { transform: translate(-50%, 0) rotate(0deg) scaleY(1); opacity: 0.22; }
+  50%  { transform: translate(-50%, 0) rotate(180deg) scaleY(0.92); opacity: 0.4; }
+  100% { transform: translate(-50%, 0) rotate(360deg) scaleY(1); opacity: 0.22; }
+}
+@keyframes ql-inward {
+  0%   { transform: scale(1.45); opacity: 0; }
+  16%  { opacity: 0.6; }
+  72%  { opacity: 0.34; }
+  100% { transform: scale(0.34); opacity: 0; }
+}
+@keyframes ql-suck {
+  0%   { transform: rotate(var(--sa)) scale(1.22); opacity: 0; }
+  16%  { opacity: 0.85; }
+  82%  { opacity: 0.5; }
+  100% { transform: rotate(calc(var(--sa) + 54deg)) scale(0.24); opacity: 0; }
+}
+@keyframes qinglan-absorb {
+  0%, 100% { opacity: 0.1; }
+  55%      { opacity: 0.46; }
+}
+
+.ql-pool {
+  position: absolute; left: 50%; bottom: -4%; width: 128%; height: 36%;
+  border-radius: 9999px; filter: blur(14px);
+  animation: ql-pool 9.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.ql-halo {
+  position: absolute; left: 50%; bottom: 0.5%; width: 82%; height: 20%;
+  border-radius: 9999px; filter: blur(7px);
+  animation: ql-halo 22s linear infinite;
+  will-change: transform, opacity;
+}
+.ql-ring {
+  position: absolute; inset: 0; transform-origin: 50% 50%;
+  animation-name: ql-spin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.ql-puff {
+  position: absolute; border-radius: 9999px; filter: blur(12px);
+  mix-blend-mode: screen;
+  animation: ql-puff 7.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.ql-inward {
+  position: absolute; inset: 0; transform-origin: 50% 47%;
+  animation: ql-inward 6.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+.ql-inward-cloud {
+  position: absolute; width: 42%; height: 26%;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px; filter: blur(13px);
+  mix-blend-mode: screen;
+}
+.ql-suck {
+  position: absolute; inset: -6%; transform-origin: 50% 50%;
+  animation: ql-suck 5.8s ease-in infinite;
+  will-change: transform, opacity;
+}
+.ql-suck > i {
+  position: absolute; left: 50%; top: 5%;
+  width: 6px; height: 6px; margin-left: -3px; border-radius: 9999px;
+}
+.anim-qinglan-absorb { animation: qinglan-absorb 7.2s ease-in-out infinite; }
+
+/* ===== Realm Domain · 筑基 · 碧玉灵台 (domain_biyu) ===== */
+@keyframes by-array-spin {
+  from { transform: translate(-50%, 0) perspective(340px) rotateX(68deg) rotateZ(0deg); }
+  to   { transform: translate(-50%, 0) perspective(340px) rotateX(68deg) rotateZ(360deg); }
+}
+@keyframes by-pillar-breathe {
+  0%, 100% { transform: translateX(-50%) scaleX(0.95); opacity: 0.36; }
+  50%      { transform: translateX(-50%) scaleX(1.06); opacity: 0.62; }
+}
+@keyframes by-mote-rise {
+  0%   { transform: translate(0, 12px) scale(0.5); opacity: 0; }
+  18%  { opacity: 0.9; }
+  80%  { opacity: 0.55; }
+  100% { transform: translate(var(--by-drift, 8px), -190px) scale(1.1); opacity: 0; }
+}
+.by-array {
+  position: absolute; left: 50%; bottom: -10%; width: 122%; height: 48%;
+  animation: by-array-spin 22s linear infinite;
+  will-change: transform;
+}
+.by-pillar {
+  position: absolute; left: 50%; bottom: 2%; top: -4%; width: 82%;
+  border-radius: 9999px; filter: blur(18px);
+  mix-blend-mode: screen;
+  animation: by-pillar-breathe 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.by-mote {
+  position: absolute; bottom: 4%; border-radius: 9999px;
+  animation: by-mote-rise 4.6s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ===== Realm Domain · 金丹 · 金丹华轮 (domain_jindan) ===== */
+@keyframes jd-wheel-cw  { from { transform: rotate(0deg); }   to { transform: rotate(360deg); } }
+@keyframes jd-wheel-ccw { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+@keyframes jd-sun-breathe {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.94); opacity: 0.42; }
+  50%      { transform: translate(-50%, -50%) scale(1.07); opacity: 0.72; }
+}
+@keyframes jd-spark-rise {
+  0%   { transform: translate(0, 8px) scale(0.55); opacity: 0; }
+  20%  { opacity: 0.95; }
+  78%  { opacity: 0.58; }
+  100% { transform: translate(var(--jd-drift, 10px), -210px) scale(1.15); opacity: 0; }
+}
+.jd-sun {
+  position: absolute; left: 50%; top: 48%; width: 112%; height: 84%;
+  border-radius: 9999px; filter: blur(22px);
+  mix-blend-mode: screen;
+  animation: jd-sun-breathe 4.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.jd-wheel-cw  { transform-origin: 120px 120px; animation: jd-wheel-cw 26s linear infinite; will-change: transform; }
+.jd-wheel-ccw { transform-origin: 120px 120px; animation: jd-wheel-ccw 19s linear infinite; will-change: transform; }
+.jd-spark {
+  position: absolute; bottom: 4%; border-radius: 9999px;
+  animation: jd-spark-rise 4.4s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ===== Realm Domain · 元婴 · 紫极星轨 (domain_ziji) ===== */
+@keyframes zj-nebula-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  50%  { transform: translate(-50%, -50%) rotate(180deg) scale(1.07); }
+  to   { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+}
+@keyframes zj-orbit-a {
+  from { transform: translate(-50%, -50%) rotateZ(-24deg) rotateX(56deg) rotate(0deg); }
+  to   { transform: translate(-50%, -50%) rotateZ(-24deg) rotateX(56deg) rotate(360deg); }
+}
+@keyframes zj-orbit-b {
+  from { transform: translate(-50%, -50%) rotateZ(24deg) rotateX(60deg) rotate(360deg); }
+  to   { transform: translate(-50%, -50%) rotateZ(24deg) rotateX(60deg) rotate(0deg); }
+}
+@keyframes zj-star-rise {
+  0%   { transform: translate(0, 10px) scale(0.45) rotate(0deg); opacity: 0; }
+  22%  { opacity: 0.95; }
+  75%  { opacity: 0.65; }
+  100% { transform: translate(var(--zj-drift, 14px), -220px) scale(1.2) rotate(135deg); opacity: 0; }
+}
+.zj-nebula {
+  position: absolute; left: 50%; top: 48%; width: 128%; height: 96%;
+  border-radius: 9999px; filter: blur(22px);
+  mix-blend-mode: screen;
+  animation: zj-nebula-spin 16s linear infinite;
+  will-change: transform;
+}
+.zj-orbit-a {
+  position: absolute; left: 50%; top: 50%; width: 132%; height: 132%;
+  border-radius: 9999px;
+  animation: zj-orbit-a 11s linear infinite;
+  will-change: transform;
+}
+.zj-orbit-b {
+  position: absolute; left: 50%; top: 50%; width: 112%; height: 112%;
+  border-radius: 9999px;
+  animation: zj-orbit-b 14s linear infinite;
+  will-change: transform;
+}
+.zj-star {
+  position: absolute; bottom: 5%;
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  animation: zj-star-rise 4.8s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ===== BOSS 专属简洁妖气底光 ===== */
+@keyframes boss-aura-pulse {
+  0%, 100% { transform: translateX(-50%) scale(0.95); opacity: 0.55; }
+  50%      { transform: translateX(-50%) scale(1.06); opacity: 0.85; }
+}
+.boss-demonic-pool {
+  position: absolute; left: 50%; bottom: -4%; width: 118%; height: 28%;
+  border-radius: 9999px; filter: blur(14px);
+  animation: boss-aura-pulse 3.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* ============================================================
+   破境过场（全屏 16:9 插画 · 两段式）
+   ============================================================ */
+.bt-hero-img { object-position: 50% 50%; }
+
+/* 竖屏：16:9 图只能显示约 1/4 宽度，按人物位置横向取景，保人不裁脸 */
+@media (max-aspect-ratio: 1/1) {
+  .bt-hero-img { object-position: var(--bt-focus-mobile, 50%) 42%; }
+}
+
+@keyframes bt-kenburns {
+  from { transform: scale(1.09); }
+  to { transform: scale(1); }
+}
+.bt-kenburns {
+  animation: bt-kenburns 16s cubic-bezier(0.15, 0.6, 0.25, 1) both;
+  will-change: transform;
+}
+
+@keyframes bt-rise {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.bt-rise { animation: bt-rise 0.95s cubic-bezier(0.16, 0.84, 0.28, 1) both; }
+
+@keyframes bt-glow {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.62; transform: scale(1.05); }
+}
+.bt-glow { animation: bt-glow 7.5s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-kenburns, .bt-rise, .bt-glow { animation: none; }
+}
+
+/* ===== 心魔试炼 · 入场过场 ===== */
+/* 竖屏用 cover 保人物、横屏用 contain 保整条龙 */
+.dt-art {
+  object-fit: cover;
+  object-position: 50% 44%;
+}
+@media (min-aspect-ratio: 4/3) {
+  .dt-art {
+    object-fit: contain;
+    object-position: 50% 50%;
+  }
+}
+
+@keyframes dt-kenburns {
+  from { transform: scale(1.03); }
+  to { transform: scale(1.11); }
+}
+.dt-kenburns { animation: dt-kenburns 5.6s cubic-bezier(0.15, 0.6, 0.25, 1) both; will-change: transform; }
+
+@keyframes dt-title-in {
+  0% { opacity: 0; transform: translateY(12px); filter: blur(8px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+.dt-title { animation: dt-title-in 1.05s cubic-bezier(0.16, 0.84, 0.28, 1) 0.12s both; }
+.dt-sub { animation: dt-title-in 1.05s cubic-bezier(0.16, 0.84, 0.28, 1) 0.34s both; }
+.dt-line { animation: dt-title-in 1.1s cubic-bezier(0.16, 0.84, 0.28, 1) 0.5s both; }
+
+@keyframes dt-flash {
+  0%, 82%, 100% { opacity: 0; }
+  84% { opacity: 0.55; }
+  86% { opacity: 0.05; }
+  88% { opacity: 0.42; }
+  90% { opacity: 0.02; }
+  92% { opacity: 0.26; }
+  94% { opacity: 0; }
+}
+.dt-flash { animation: dt-flash 2.4s ease-out 0.35s 1 both; }
+
+@keyframes dt-mist {
+  0%, 100% { transform: translate3d(-2%, 1%, 0) scale(1); }
+  50% { transform: translate3d(2%, -2%, 0) scale(1.08); }
+}
+.dt-mist-a { animation: dt-mist 15s ease-in-out infinite; }
+.dt-mist-b { animation: dt-mist 19s ease-in-out infinite reverse; }
+
+@keyframes dt-moon {
+  0%, 100% { opacity: 0.86; transform: translate(-50%, -50%) scale(1); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+}
+.dt-moon { animation: dt-moon 7s ease-in-out infinite; }
+
+@keyframes dt-moon-glow {
+  0%, 100% { opacity: 0.55; transform: translate(-50%, -50%) scale(1); }
+  50% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.07); }
+}
+.dt-moon-glow { animation: dt-moon-glow 9s ease-in-out infinite; }
+
+@keyframes dt-leave {
+  to { opacity: 0; filter: blur(3px); }
+}
+.dt-leave { animation: dt-leave 0.5s ease-in forwards; }
+
+/* ===== 应劫过半 · 心魔现形 ===== */
+@keyframes xm-flash {
+  0% { opacity: 0; }
+  8% { opacity: 0.85; }
+  16% { opacity: 0.12; }
+  26% { opacity: 0.55; }
+  40% { opacity: 0.08; }
+  100% { opacity: 0; }
+}
+.xm-flash {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(255,70,80,0.55) 0%, rgba(140,10,24,0.35) 45%, transparent 78%),
+    rgba(90, 6, 16, 0.35);
+  animation: xm-flash 1.2s ease-out 1 both;
+  mix-blend-mode: screen;
+}
+
+@keyframes xm-reveal {
+  0% { opacity: 0; transform: scale(1.26); filter: blur(12px); }
+  16% { opacity: 1; transform: scale(1); filter: blur(0); }
+  72% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+.xm-reveal { animation: xm-reveal 1.2s ease-out 1 both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-kenburns, .dt-title, .dt-sub, .dt-line, .dt-flash, .dt-mist-a, .dt-mist-b { animation: none; }
+}
+
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
 ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
+

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>破境过场 · 组件预览</title>
+    <script>
+      // 截图辅助：?instant=1 关掉淡入过渡，?snap=1 把数字补到终值（headless 下 rAF 不跑）
+      const q = location.search;
+      if (q.includes('instant=1')) {
+        document.head.insertAdjacentHTML('beforeend', '<style>.transition-all{transition:none!important}</style>');
+      }
+      if (q.includes('snap=1')) {
+        let n = 0;
+        const t = setInterval(() => {
+          document.querySelectorAll('span,div').forEach((el) => {
+            if (el.childElementCount === 0 && el.textContent && el.textContent.includes('灵石')) el.textContent = '+128 灵石';
+          });
+          document.querySelectorAll('div[style*="width"]').forEach((el) => {
+            if (el.className.includes('from-amber-300')) el.style.width = '100%';
+          });
+          if (++n > 30) clearInterval(t);
+        }, 200);
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/btPreview.tsx"></script>
+  </body>
+</html>

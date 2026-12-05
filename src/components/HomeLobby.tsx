@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Calculator,
+  Clock,
   Cloud,
   Coins,
   Crown,
   Flame,
   Globe,
   Keyboard,
+  Lock,
   Pencil,
   Shirt,
   Skull,
@@ -17,20 +19,28 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import { CHARACTERS, getCharacterById } from '../data/characters';
+import { getDomainById } from '../data/domains';
 import { getPetById } from '../data/pets';
-import { ARENAS, getRealmByIndex, isMajorBreakthroughStage, REALM_STAGES } from '../data/realms';
+import {
+  ARENAS,
+  getRealmByIndex,
+  MAJOR_REALMS,
+  REALM_STAGES,
+} from '../data/realms';
 import { getSkinById, RARITY_STYLE_MAP } from '../data/skins';
 import { VOCAB_BOOKS } from '../data/vocab';
-import { getWeaponById } from '../data/weapons';
+import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
 import { MATH_GRADES } from '../engines/mathQuestionEngine';
 import { soundEngine } from '../engines/soundEngine';
 import { loadVocabManifest } from '../engines/vocabLoader';
-import { useGameStore } from '../store/useGameStore';
+import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
 import type { BattleMode, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { RealmConduitBar } from './RealmConduitBar';
 
 interface HomeLobbyProps {
   onStartBattle: (mode: BattleMode) => void;
@@ -53,7 +63,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     playerName,
     setPlayerName,
     realmIndex,
-    exp,
     spiritStones,
     totalWins,
     totalMatches,
@@ -73,47 +82,122 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
+    equippedArtifactId,
     equippedPetId,
+    equippedDomainId,
     p2CharacterId,
     setP2Character,
     pvpQuestionCount,
     setPvpQuestionCount,
     wrongWords,
     englishCampaign,
+    mathCampaign,
+    pendingTribulations,
+    tribulationFailCount,
+    tribulationCooldownUntil,
+    tribulationWrongQueue,
+    guestAnsweredCount,
     authUser,
     muted,
     toggleMute,
     canAttemptTribulation,
+    addDevTestStones,
+    devSetRealmIndex,
+    devUnlockAllStages,
+    devSetMathStage,
+    devGrantTribulationChances,
+    devClearTribulationCooldown,
+    devSeedWrongWords,
+    devResetProgress,
+    devResetGuestLimit,
   } = useGameStore();
 
+  const isLocalDev =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  const [showDevPanel, setShowDevPanel] = useState(false);
+  const [devToast, setDevToast] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(playerName);
   const [manifest, setManifest] = useState<VocabManifest | null>(null);
+  const [nowTs, setNowTs] = useState(() => Date.now());
 
   useEffect(() => {
     loadVocabManifest().then((m) => setManifest(m));
   }, []);
 
+  // Live 1s ticker when 应劫而升 is in 1-hour cooldown
+  useEffect(() => {
+    if (!tribulationCooldownUntil || tribulationCooldownUntil <= Date.now()) return;
+    const id = window.setInterval(() => setNowTs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [tribulationCooldownUntil]);
+
   const realm = getRealmByIndex(realmIndex);
+  const isMaxRealm = realmIndex >= REALM_STAGES.length - 1;
+  const nextRealm = isMaxRealm ? realm : getRealmByIndex(realmIndex + 1);
   const hero = getCharacterById(equippedCharacterId);
   const skin = getSkinById(equippedSkins[hero.id] ?? hero.defaultSkinId);
-  const weapon = getWeaponById(equippedWeaponId);
+  const weapon = getSpiritWeaponById(equippedWeaponId);
+  const artifact = getArtifactById(equippedArtifactId);
   const pet = getPetById(equippedPetId);
-  const totalAttack = Math.round(
-    (realm.baseAttack * hero.atkBonus + (weapon?.attackBonus ?? 0)) * (1 + skin.atkBonusPct / 100)
-  );
+  const activeDomain = getDomainById(equippedDomainId);
   const activeArena = ARENAS.find((a) => a.id === selectedArena) ?? ARENAS[0];
   const wrongCount = Object.keys(wrongWords).length;
-  const readyTribulation = canAttemptTribulation();
-  const isAtMajorGate = isMajorBreakthroughStage(realmIndex);
-  const expPct = Math.min(100, Math.round((exp / realm.requiredExp) * 100));
+  const cooldownMs = tribulationCooldownUntil ? Math.max(0, tribulationCooldownUntil - nowTs) : 0;
+  const isCooldownActive = cooldownMs > 0;
+  const effectiveFailCount = isCooldownActive
+    ? 3
+    : tribulationCooldownUntil && nowTs >= tribulationCooldownUntil
+      ? 0
+      : tribulationFailCount;
+  const readyTribulation = canAttemptTribulation() && !isCooldownActive;
+  const totalClearedEnglish =
+    (englishCampaign?.primary?.clearedUnits?.length ?? 0) +
+    (englishCampaign?.middle?.clearedUnits?.length ?? 0) +
+    (englishCampaign?.high?.clearedUnits?.length ?? 0);
+  const totalClearedMath =
+    (mathCampaign?.math_low?.clearedStages?.length ?? 0) +
+    (mathCampaign?.math_mid?.clearedStages?.length ?? 0) +
+    (mathCampaign?.math_high?.clearedStages?.length ?? 0);
+  const totalClearedStages = totalClearedEnglish + totalClearedMath;
+  const realmSubPct = Math.min(100, Math.round((realm.subIndex / realm.subCount) * 100));
+  const pendingWrongCount = Math.max(
+    tribulationWrongQueue?.length ?? 0,
+    Object.keys(wrongWords).length
+  );
   const currentBookUnits = manifest?.books?.[selectedBook]?.units ?? 0;
 
-  const majorRealmNames = ['炼气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫'];
+  const guestRemaining = Math.max(0, GUEST_FREE_QUESTION_LIMIT - (guestAnsweredCount ?? 0));
+  const isGuestLockedNow = !authUser && guestRemaining <= 0;
+
+  const formatCooldown = (ms: number) => {
+    const totalSec = Math.ceil(ms / 1000);
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  };
 
   const saveName = () => {
     setPlayerName(nameDraft);
     setEditingName(false);
+  };
+
+  const notifyDev = (msg: string) => {
+    setDevToast(msg);
+    window.setTimeout(() => {
+      setDevToast((cur) => (cur === msg ? null : cur));
+    }, 2400);
+  };
+
+  const jumpToMajorRealm = (majorIdx: number) => {
+    const firstIdx = REALM_STAGES.findIndex((r) => r.majorIndex === majorIdx);
+    if (firstIdx >= 0) {
+      devSetRealmIndex(firstIdx);
+      notifyDev(`已切换境界至【${REALM_STAGES[firstIdx].fullName}】`);
+    }
   };
 
   return (
@@ -154,6 +238,18 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               <Coins className="w-4 h-4 text-amber-300" />
               <span>{spiritStones}</span>
               <span className="text-xs font-normal text-amber-300/80">灵石</span>
+              {isLocalDev && (
+                <button
+                  onClick={() => {
+                    soundEngine.playVictory();
+                    addDevTestStones(100000);
+                  }}
+                  title="仅本地 localhost 开发环境可见，线上生产包自动剔除"
+                  className="ml-1 px-1.5 py-0.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black transition cursor-pointer"
+                >
+                  +10万测试
+                </button>
+              )}
             </div>
 
             <button
@@ -168,7 +264,11 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               }`}
             >
               <Cloud className="w-4 h-4" />
-              {authUser ? `${authUser.username} · 邀请码` : '登录 / 邀请码'}
+              {authUser
+                ? `${authUser.username} · 邀请码`
+                : isGuestLockedNow
+                  ? '🔒 注册后继续玩'
+                  : `登录 / 注册（试玩剩 ${guestRemaining} 题）`}
             </button>
 
             <button
@@ -188,7 +288,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               }}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-purple-400/40 text-purple-200 text-xs sm:text-sm font-bold transition cursor-pointer"
             >
-              <Shirt className="w-4 h-4 text-purple-300" /> 霓裳阁
+              <Shirt className="w-4 h-4 text-purple-300" /> 万宝仙阁
             </button>
 
             <button
@@ -206,6 +306,24 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               )}
             </button>
 
+            {isLocalDev && (
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowDevPanel((v) => !v);
+                }}
+                title="仅本地 localhost 开发环境可见，线上生产包自动剔除"
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
+                  showDevPanel
+                    ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-[0_0_18px_rgba(52,211,153,0.45)]'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+                }`}
+              >
+                <Wrench className="w-4 h-4" />
+                测试台
+              </button>
+            )}
+
             <button
               onClick={toggleMute}
               className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 transition cursor-pointer"
@@ -216,6 +334,165 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           </div>
         </div>
       </header>
+
+      {/* ===== LOCAL-ONLY DEV TESTING CONSOLE (localhost / DEV only, stripped from prod) ===== */}
+      {isLocalDev && showDevPanel && (
+        <div className="relative z-20 px-4 md:px-8 pt-3">
+          <div className="max-w-7xl mx-auto rounded-2xl border border-emerald-400/45 bg-slate-950/92 backdrop-blur-md p-3.5 shadow-[0_0_28px_rgba(16,185,129,0.2)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-500/20">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                <Wrench className="w-4 h-4" />
+                <span>本地开发测试台（仅 localhost 可见 · 线上构建自动剔除）</span>
+                {devToast && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold">
+                    ✓ {devToast}
+                  </span>
+                )}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                提示：进入单人闯关或「应劫而升」后，顶部也提供「跳至最后1题 / 秒答 / 测失败」按钮
+              </span>
+            </div>
+
+            {/* Row 1: Realm direct jumping */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-bold mr-1">境界直跳：</span>
+              <button
+                onClick={() => {
+                  const next = Math.max(0, realmIndex - 1);
+                  devSetRealmIndex(next);
+                  notifyDev(`境界 → ${getRealmByIndex(next).fullName}`);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold cursor-pointer"
+              >
+                -1重
+              </button>
+              <button
+                onClick={() => {
+                  const next = Math.min(REALM_STAGES.length - 1, realmIndex + 1);
+                  devSetRealmIndex(next);
+                  notifyDev(`境界 → ${getRealmByIndex(next).fullName}`);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold cursor-pointer"
+              >
+                +1重
+              </button>
+              <button
+                onClick={() => {
+                  const nextMajor = Math.min(MAJOR_REALMS.length - 1, realm.majorIndex + 1);
+                  jumpToMajorRealm(nextMajor);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold cursor-pointer"
+              >
+                +1大境
+              </button>
+              <select
+                value={realm.majorIndex}
+                onChange={(e) => jumpToMajorRealm(Number(e.target.value))}
+                className="px-2 py-1 rounded-lg bg-slate-900 border border-amber-400/45 text-amber-200 font-bold outline-none cursor-pointer"
+                title="直接跳转到指定大境界第 1 重"
+              >
+                {MAJOR_REALMS.map((m) => (
+                  <option key={m.majorIndex} value={m.majorIndex}>
+                    {m.name}境（共{m.subCount}重）
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => {
+                  devSetRealmIndex(REALM_STAGES.length - 1);
+                  notifyDev('已升至满境【无极天尊 12重】');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-fuchsia-200 font-bold cursor-pointer"
+              >
+                满境(无极12重)
+              </button>
+              <span className="text-[11px] font-mono text-cyan-300 ml-1">
+                当前 {realm.fullName} ({realmIndex + 1}/{REALM_STAGES.length})
+              </span>
+            </div>
+
+            {/* Row 2: Stages, BOSS, Tribulation & Wrong-Words */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-slate-400 font-bold mr-1">关卡/天劫：</span>
+              <button
+                onClick={() => {
+                  soundEngine.playVictory();
+                  devUnlockAllStages();
+                  notifyDev('已解锁英/数全部关卡（可任选全 7 只山海经 BOSS）');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold cursor-pointer"
+              >
+                🔓 全解锁英/数关卡(全BOSS)
+              </button>
+              <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 border border-cyan-400/35 text-cyan-200 font-bold">
+                <span>数学当前关:</span>
+                <select
+                  value={mathCampaign?.[selectedMathGrade]?.unlockedStage ?? 1}
+                  onChange={(e) => {
+                    const st = Number(e.target.value);
+                    devSetMathStage(selectedMathGrade, st);
+                    notifyDev(`数学关卡已设为第 ${st} 关`);
+                  }}
+                  className="bg-transparent text-amber-300 outline-none cursor-pointer"
+                >
+                  {Array.from({ length: 20 }, (_, i) => i + 1).map((st) => (
+                    <option key={st} value={st} className="bg-slate-900 text-white">
+                      第{st}关
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={() => {
+                  soundEngine.playVictory();
+                  devGrantTribulationChances(1);
+                  notifyDev('已解锁 1 次「应劫而升」资格并清除冷却');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/55 text-purple-200 font-bold cursor-pointer"
+              >
+                ⚡ 解锁1次应劫资格
+              </button>
+              <button
+                onClick={() => {
+                  devResetGuestLimit();
+                  notifyDev('已重置游客 5 题试玩次数');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold cursor-pointer"
+              >
+                👤 重置游客5题
+              </button>
+              <button
+                onClick={() => {
+                  devClearTribulationCooldown();
+                  notifyDev('已清除天劫 1 小时冷却并恢复 3/3 次机会');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold cursor-pointer"
+              >
+                ⏱ 清天劫冷却
+              </button>
+              <button
+                onClick={() => {
+                  devSeedWrongWords();
+                  notifyDev('已注入 5 道测试错题（错词本 & 应劫优先题库生效）');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 font-bold cursor-pointer"
+              >
+                💀 注入5道错题
+              </button>
+              <button
+                onClick={() => {
+                  devResetProgress();
+                  notifyDev('已重置境界与关卡至炼气1重（保留已购外观/灵石）');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold cursor-pointer"
+              >
+                🔄 重置境界与关卡
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== MAIN TWO-COLUMN CONTENT ===== */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -268,33 +545,49 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-400">
-                  {isAtMajorGate
-                    ? readyTribulation
-                      ? '⚡ 修为圆满！可开启九霄渡劫破境'
-                      : '距离破境渡劫修为'
-                    : '境界修为进度'}
+                  {isMaxRealm
+                    ? '✨ 天道无极 · 修行圆满'
+                    : readyTribulation
+                      ? `⚡ 已获 ${pendingTribulations} 次应劫资格！可应劫破境`
+                      : `当前【${realm.majorName}】境（共 ${realm.subCount} 重 · 通关单元即可应劫升级）`}
                 </span>
                 <span className="font-mono font-bold text-cyan-300">
-                  {exp} / {realm.requiredExp} ({expPct}%)
+                  第 {realm.subIndex}/{realm.subCount} 重 · 总 {realm.index + 1}/{REALM_STAGES.length}
                 </span>
               </div>
-              <div className="h-2.5 w-full rounded-full bg-slate-900 border border-slate-700/80 overflow-hidden">
+              <div className="relative h-3 w-full rounded-full bg-slate-900/65 border border-cyan-100/25 shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] overflow-hidden">
                 <div
-                  className={`h-full transition-all duration-500 ${
-                    readyTribulation
-                      ? 'bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300 animate-pulse'
-                      : 'bg-gradient-to-r from-cyan-400 to-indigo-400'
-                  }`}
-                  style={{ width: `${expPct}%` }}
-                />
+                  className="relative h-full rounded-full overflow-hidden transition-all duration-500"
+                  style={{
+                    width: `${realmSubPct}%`,
+                    boxShadow: '0 0 10px rgba(251,191,36,0.85)',
+                  }}
+                >
+                  <div
+                    className="absolute inset-0 anim-liquid-gold"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(90deg, #b45309 0%, #f59e0b 25%, #fef08a 50%, #fbbf24 75%, #b45309 100%)',
+                    }}
+                  />
+                  <div
+                    className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-60"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(108deg, transparent 0px, transparent 12px, rgba(255,251,235,0.65) 16px, transparent 22px)',
+                    }}
+                  />
+                  <div className="absolute inset-x-0 top-[1px] h-[3px] bg-gradient-to-b from-white/65 to-transparent" />
+                </div>
+                <div className="absolute inset-x-1 top-[1px] h-[2px] rounded-full bg-gradient-to-b from-white/25 to-transparent pointer-events-none" />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-slate-800/80 text-center">
               <div>
-                <div className="text-[11px] text-slate-400">气血 / 总攻击</div>
+                <div className="text-[11px] text-slate-400">闯关已通关</div>
                 <div className="text-xs font-mono font-bold text-emerald-300 mt-0.5">
-                  {Math.round(realm.maxHp * hero.hpBonus)} / {totalAttack}
+                  {totalClearedStages} 关 · 应劫 {pendingTribulations}
                 </div>
               </div>
               <div>
@@ -312,15 +605,17 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative flex-1 min-h-[340px] rounded-2xl border border-slate-700/70 bg-slate-950/70 backdrop-blur-sm overflow-hidden flex flex-col items-center justify-end p-5 shadow-2xl">
+          <div className="relative flex-1 min-h-[380px] rounded-2xl border border-slate-700/70 bg-slate-950/70 backdrop-blur-sm overflow-hidden flex flex-col items-center justify-between pt-11 pb-4 px-5 shadow-2xl">
             <div
-              className="absolute inset-0 opacity-40"
+              className="absolute inset-0 transition-all duration-500"
               style={{
-                background: `radial-gradient(circle at 50% 48%, ${skin.palette.glow} 0%, transparent 65%)`,
+                background: activeDomain
+                  ? `radial-gradient(circle at 50% 45%, ${activeDomain.cardGlow} 0%, transparent 68%)`
+                  : 'radial-gradient(circle at 50% 45%, rgba(148,163,184,0.12) 0%, transparent 62%)',
               }}
             />
 
-            <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between z-20 gap-2">
+            <div className="absolute top-3 left-4 right-4 flex items-center justify-between z-20 gap-2">
               <div className="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-xs font-serif-sc text-cyan-200 truncate">
                 {hero.sect} · {hero.name}
               </div>
@@ -334,36 +629,51 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               </button>
             </div>
 
-            <div className="relative z-10 my-2">
+            <div className="relative z-10 my-auto pt-7 sm:pt-9 pb-1 flex items-center justify-center">
               <HeroAuraDisplay
                 skin={skin}
                 weapon={weapon}
                 showWeapon={Boolean(weapon)}
-                sizeClass="h-60 md:h-68"
+                artifact={artifact}
+                showArtifact={Boolean(artifact)}
+                sizeClass="h-60 sm:h-68 md:h-72"
                 pet={pet}
                 showPet={Boolean(pet)}
               />
             </div>
 
-            <div className="relative z-20 w-full mt-2 rounded-xl bg-slate-950/80 border border-white/10 px-3.5 py-2.5 space-y-1.5">
+            <div className="relative z-20 w-full rounded-xl bg-slate-950/80 border border-white/10 px-3.5 py-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-bold text-amber-300 flex items-center gap-1">
                   <Zap className="w-3.5 h-3.5" /> 绝学：{hero.ultimate.name}
                 </div>
                 <span className="text-[11px] text-slate-400 truncate">{hero.ultimate.subtitle}</span>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-white/10 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1.5 border-t border-white/10 text-[11px]">
                 <button
                   onClick={onOpenWardrobe}
                   className="text-cyan-200 hover:text-cyan-100 cursor-pointer"
                 >
-                  ⚔ 神兵法宝：
+                  ☁ 御风：
                   {weapon ? (
                     <strong>
                       {weapon.rarity}·{weapon.name}
                     </strong>
                   ) : (
-                    <span className="text-slate-400">未装备（点此祭炼）</span>
+                    <span className="text-slate-400">未御剑（点此挑选）</span>
+                  )}
+                </button>
+                <button
+                  onClick={onOpenWardrobe}
+                  className="text-amber-200 hover:text-amber-100 cursor-pointer"
+                >
+                  ✦ 法宝：
+                  {artifact ? (
+                    <strong>
+                      {artifact.rarity}·{artifact.name}
+                    </strong>
+                  ) : (
+                    <span className="text-slate-400">未悬护</span>
                   )}
                 </button>
                 <button
@@ -376,7 +686,20 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                       {pet.rarity}·{pet.name}
                     </strong>
                   ) : (
-                    <span className="text-slate-400">未携带（点此契约）</span>
+                    <span className="text-slate-400">未携带</span>
+                  )}
+                </button>
+                <button
+                  onClick={onOpenWardrobe}
+                  className="text-purple-200 hover:text-purple-100 cursor-pointer"
+                >
+                  🌌 领域：
+                  {activeDomain ? (
+                    <strong style={{ color: activeDomain.color }}>
+                      {activeDomain.name}
+                    </strong>
+                  ) : (
+                    <span className="text-slate-400">未开启</span>
                   )}
                 </button>
               </div>
@@ -570,7 +893,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2 mb-2.5">
               <Sparkles className="w-5 h-5 text-amber-400" /> 第二步 · 选择演武秘境
             </h2>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {ARENAS.map((a) => {
                 const active = selectedArena === a.id;
                 return (
@@ -620,7 +943,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 <div>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold mb-1.5 whitespace-nowrap">
                     <Swords className="w-3 h-3 shrink-0" />
-                    {selectedSubject === 'english' ? '单元闯关 · 全对通关' : '修炼升级'}
+                    山海经邪魔 BOSS · 升级唯一途径
                   </span>
                   <div className="font-calligraphy text-2xl text-white tracking-wider">
                     单人问道闯关
@@ -636,19 +959,27 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                       return (
                         <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
                           {cp
-                            ? `当前第 ${prog.unlockedUnit} 关（断点：第 ${cp.resumeIndex + 1}/${cp.totalWords} 题「${cp.failedWord}」），答错自动续闯！`
-                            : `一单元一关由低到高，当前已解锁第 ${prog.unlockedUnit} 关（已通关 ${prog.clearedUnits.length} 关）。`}
+                            ? `第 ${prog.unlockedUnit} 关（断点 ${cp.resumeIndex + 1}/${cp.totalWords}「${cp.failedWord}」），通关解锁应劫破境！`
+                            : `迎战山海经邪魔 BOSS！已解锁第 ${prog.unlockedUnit} 关，每通关 1 单元解锁 1 次应劫。`}
                         </p>
                       );
                     })()
                   ) : (
-                    <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
-                      人机 AI 实战 + 心算斩杀，快速积累修为与灵石。
-                    </p>
+                    (() => {
+                      const mProg = mathCampaign?.[selectedMathGrade] ?? {
+                        unlockedStage: 1,
+                        clearedStages: [],
+                      };
+                      return (
+                        <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
+                          当前第 {mProg.unlockedStage} 关（15题 · 错4题失败），斩杀山海经 BOSS 获灵石并解锁应劫！
+                        </p>
+                      );
+                    })()
                   )}
                 </div>
                 <div className="mt-3 text-xs font-extrabold text-white/95">
-                  {selectedSubject === 'english' ? '选择关卡出剑 →' : '立即出剑 →'}
+                  {selectedSubject === 'english' ? '选择关卡出剑 →' : '迎战邪魔 BOSS →'}
                 </div>
               </button>
 
@@ -724,80 +1055,73 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               </div>
             </div>
 
-            {/* Tribulation Breakthrough Bar */}
+            {/* 应劫而升 (Tribulation Breakthrough Bar) */}
             <div
               className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
                 readyTribulation
                   ? 'bg-gradient-to-r from-purple-900/75 via-fuchsia-900/55 to-amber-900/55 border-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
-                  : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
+                  : isCooldownActive
+                    ? 'bg-gradient-to-r from-rose-950/75 via-slate-900/90 to-slate-900/90 border-rose-500/50'
+                    : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
               }`}
             >
-              <div className="flex items-center gap-2.5">
-                <Crown
-                  className={`w-5 h-5 shrink-0 ${
-                    readyTribulation ? 'text-amber-300 animate-bounce' : 'text-purple-300'
-                  }`}
-                />
-                <div>
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                {isCooldownActive ? (
+                  <Clock className="w-5 h-5 shrink-0 text-rose-400 animate-pulse" />
+                ) : readyTribulation ? (
+                  <Crown className="w-5 h-5 shrink-0 text-amber-300 animate-bounce" />
+                ) : (
+                  <Lock className="w-5 h-5 shrink-0 text-slate-400" />
+                )}
+                <div className="min-w-0">
                   <div className="font-serif-sc font-bold text-xs sm:text-sm text-white">
-                    {readyTribulation
-                      ? `第 ${realm.majorIndex + 1} 重九霄天劫已至！胜出即突破至【${getRealmByIndex(realmIndex + 1).fullName}】`
-                      : `九霄雷劫 · 当前境界第 ${realm.majorIndex + 1} 重天雷（境界越高雷劫越壮观）`}
+                    {isMaxRealm
+                      ? '应劫而升 · 已臻无极天尊圆满之境'
+                      : isCooldownActive
+                        ? `应劫而升 · 天雷反噬静修冷却中（剩余 ${formatCooldown(cooldownMs)}）`
+                        : readyTribulation
+                          ? `应劫而升已开启！（胜出晋升【${nextRealm.fullName}】· 渡劫后需再通关解锁）`
+                          : `应劫而升 · 需先在「单人问道闯关」通过 1 个单元解锁`}
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    {readyTribulation
-                      ? '正式破境渡劫：成功后触发修为暴涨动效并获赠 +120 灵石'
-                      : '可提前挑战雷劫试炼淬体涨修为；后期圆满后触发正式破境飞升'}
+                  <div className="text-[11px] text-slate-300/90 mt-0.5">
+                    {isCooldownActive
+                      ? '连续 3 次应劫失败需静修 1 小时，冷却结束后自动恢复 3 次应劫机会'
+                      : `规则：至少 ${Math.max(20, realm.tribulationQuestionCount)} 题（优先收录 ${pendingWrongCount} 道闯关错题）· 错 1 题即失败 · 剩余机会 ${Math.max(0, 3 - effectiveFailCount)}/3`}
                   </div>
                 </div>
               </div>
               <button
+                disabled={!readyTribulation}
                 onClick={() => {
+                  if (!readyTribulation) return;
                   soundEngine.playThunder(realm.majorIndex + 1);
                   onStartBattle('tribulation');
                 }}
-                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer shadow-lg ${
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shadow-lg shrink-0 ${
                   readyTribulation
-                    ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110'
-                    : 'bg-gradient-to-r from-purple-500 to-indigo-500 text-white hover:brightness-110'
+                    ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110 cursor-pointer'
+                    : isCooldownActive
+                      ? 'bg-rose-950/90 border border-rose-500/50 text-rose-300 cursor-not-allowed'
+                      : 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed'
                 }`}
               >
-                {readyTribulation ? '⚡ 立即渡劫破境' : '🌩 开启雷劫试炼'}
+                {isMaxRealm
+                  ? '已圆满'
+                  : isCooldownActive
+                    ? `⏳ 冷却 ${formatCooldown(cooldownMs)}`
+                    : readyTribulation
+                      ? '⚡ 立即应劫而升'
+                      : '🔒 通关单元解锁'}
               </button>
             </div>
           </div>
         </section>
       </main>
 
-      {/* BOTTOM REALM ROADMAP */}
+      {/* BOTTOM REALM ROADMAP: Transparent Glass Conduit Pipe + Flowing Liquid Gold + Sliding Boundary Window */}
       <footer className="relative z-10 px-4 md:px-8 pb-4 pt-1">
-        <div className="max-w-7xl mx-auto rounded-2xl bg-slate-950/70 border border-slate-800/80 px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
-            {majorRealmNames.map((name, idx) => {
-              const currentMajor = realm.majorIndex;
-              const passed = idx < currentMajor;
-              const isCurrent = idx === currentMajor;
-              const stageInfo = REALM_STAGES[idx * 3];
-              return (
-                <div key={name} className="flex items-center gap-2 shrink-0">
-                  <div
-                    className={`px-3 py-1 rounded-full text-xs font-serif-sc font-bold border transition ${
-                      isCurrent
-                        ? `bg-gradient-to-r ${stageInfo.badgeGradient} text-slate-950 border-white/40 shadow`
-                        : passed
-                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                          : 'bg-slate-900 border-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {name}
-                  </div>
-                  {idx < majorRealmNames.length - 1 && (
-                    <span className="text-slate-700 text-xs">→</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        <div className="max-w-7xl mx-auto rounded-2xl bg-slate-950/80 border border-amber-400/25 px-3.5 py-2 shadow-xl">
+          <RealmConduitBar realmIndex={realmIndex} />
         </div>
       </footer>
     </div>

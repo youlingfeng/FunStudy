@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>苏红袖 · 神兵替换 + 特效层试做</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b1020; color: #e2e8f0; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; }
+  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 24px; line-height: 1.7; }
+  .panels { display: flex; gap: 28px; flex-wrap: wrap; justify-content: center; }
+  .panel { text-align: center; }
+  .panel-title { font-size: 13px; color: #cbd5e1; margin-bottom: 10px; }
+  .stage {
+    position: relative; width: 452px; height: 600px;
+    background: radial-gradient(circle at 50% 42%, #1b2540 0%, #0b1020 72%);
+    border: 1px solid #27324d; border-radius: 16px; overflow: hidden;
+  }
+  .stage img.base { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .weapon-group { position: absolute; inset: 0; transform-origin: 39% 48%; }
+  .stage img.weapon { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  /* idle breathing on whole hero */
+  .hero-idle { animation: breathe 3.4s ease-in-out infinite; transform-origin: 50% 92%; }
+  @keyframes breathe { 0%,100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-4px) scale(1.008); } }
+
+  /* flame fx */
+  .flame { opacity: .92; }
+  .flame .tongue { transform-box: fill-box; transform-origin: 50% 100%; animation: flicker 1.1s ease-in-out infinite alternate; }
+  .flame .t2 { animation-delay: -.35s; } .flame .t3 { animation-delay: -.7s; } .flame .t4 { animation-delay: -.15s; }
+  @keyframes flicker { 0% { transform: scaleY(.82) scaleX(.94); opacity: .72; } 100% { transform: scaleY(1.18) scaleX(1.06); opacity: 1; } }
+  .flame .ember { animation: ember 2.2s linear infinite; }
+  .flame .e2 { animation-delay: -.8s; } .flame .e3 { animation-delay: -1.5s; } .flame .e4 { animation-delay: -1.9s; }
+  @keyframes ember { 0% { transform: translate(0,0); opacity: 0; } 15% { opacity: .9; } 100% { transform: translate(26px,-70px); opacity: 0; } }
+
+  /* thunder fx */
+  .thunder .bolt { stroke-dasharray: 240; animation: zap 1.6s steps(1) infinite; }
+  .thunder .b2 { animation-delay: -.55s; } .thunder .b3 { animation-delay: -1.1s; }
+  @keyframes zap { 0%,72%,100% { opacity: 0; stroke-dashoffset: 240; } 74% { opacity: 1; stroke-dashoffset: 0; } 78% { opacity: .25; } 81% { opacity: 1; } 85% { opacity: 0; } }
+  .thunder .flash { animation: flash 1.6s steps(1) infinite; }
+  @keyframes flash { 0%,72%,100% { opacity: 0; } 74% { opacity: .32; } 80% { opacity: 0; } 83% { opacity: .18; } 87% { opacity: 0; } }
+
+  /* attack animations */
+  .atk-slash .weapon-group { animation: slash .62s cubic-bezier(.2,.7,.3,1) 1; }
+  @keyframes slash { 0% { transform: rotate(0); } 30% { transform: rotate(-26deg); } 62% { transform: rotate(15deg); } 100% { transform: rotate(0); } }
+  .atk-ult .weapon-group { animation: ult .9s cubic-bezier(.2,.7,.3,1) 1; }
+  @keyframes ult { 0% { transform: rotate(0) scale(1); } 25% { transform: rotate(-40deg) scale(1.06); } 60% { transform: rotate(22deg) scale(1.03); } 100% { transform: rotate(0) scale(1); } }
+
+  .controls { margin: 26px auto 0; max-width: 980px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .row-label { font-size: 12px; color: #94a3b8; width: 74px; text-align: right; flex-shrink: 0; }
+  button { background: #1b2540; color: #cbd5e1; border: 1px solid #334166; border-radius: 8px; padding: 7px 15px; font-size: 12px; cursor: pointer; transition: .15s; }
+  button:hover { border-color: #60a5fa; color: #fff; }
+  button.on { background: #2563eb; border-color: #60a5fa; color: #fff; }
+  .note { margin: 24px auto 0; max-width: 900px; font-size: 12px; color: #94a3b8; line-height: 1.9; }
+  .note b { color: #cbd5e1; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>苏红袖 · 神兵替换 + 附着特效试做</h1>
+  <div class="sub">左：原始立绘（剑焊死在图里）　右：不持剑底图 + 可替换神兵层 + 动态特效层。三层独立，神兵可换、特效可换。</div>
+
+  <div class="panels">
+    <div class="panel">
+      <div class="panel-title">原图（对照）</div>
+      <div class="stage"><img class="base" src="_hero_original.png" alt="orig"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title" id="stageTitle">合成 · 火焰剑 + 火焰特效</div>
+      <div class="stage" id="stage">
+        <img class="base" src="hero_su_default_nosword.png" alt="base">
+        <div class="weapon-group" id="weaponGroup">
+          <img class="weapon" id="weaponImg" src="divine_sword_flame.png" alt="weapon">
+          <svg class="fx" id="fxLayer" viewBox="0 0 1024 1360" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <linearGradient id="fg" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stop-color="#f97316"/><stop offset="60%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#fef3c7"/>
+              </linearGradient>
+              <filter id="fblur"><feGaussianBlur stdDeviation="7"/></filter>
+            </defs>
+            <g class="flame" id="flameG">
+              <g filter="url(#fblur)" opacity=".55">
+                <path class="tongue t1" d="M470 690 Q500 645 528 686 Q556 662 580 706 L556 736 Q510 712 470 716 Z" fill="url(#fg)"/>
+                <path class="tongue t2" d="M620 748 Q652 706 680 746 Q708 724 730 766 L706 792 Q664 770 620 774 Z" fill="url(#fg)"/>
+                <path class="tongue t3" d="M770 806 Q802 768 828 804 Q854 784 874 822 L852 846 Q814 826 770 830 Z" fill="url(#fg)"/>
+                <path class="tongue t4" d="M900 852 Q934 818 958 850 Q982 834 1000 866 L978 886 Q944 870 900 872 Z" fill="url(#fg)"/>
+              </g>
+              <g fill="#fde68a">
+                <circle class="ember" cx="520" cy="672" r="4"/><circle class="ember e2" cx="660" cy="730" r="3.5"/>
+                <circle class="ember e3" cx="800" cy="790" r="4.5"/><circle class="ember e4" cx="930" cy="840" r="3"/>
+              </g>
+            </g>
+            <g class="thunder" id="thunderG" style="display:none">
+              <rect class="flash" x="0" y="0" width="1024" height="1360" fill="#93c5fd" opacity="0"/>
+              <g fill="none" stroke="#a78bfa" stroke-width="3" stroke-linejoin="round">
+                <polyline class="bolt" points="1010,880 900,838 930,806 820,782 850,752 740,726 770,694 660,668"/>
+                <polyline class="bolt b2" points="1024,900 940,880 962,844 872,822 894,790 804,768 826,736 726,714"/>
+                <polyline class="bolt b3" points="980,860 886,818 910,790 812,764 836,734 736,708 758,680 656,656"/>
+              </g>
+              <g fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round">
+                <polyline class="bolt" points="1010,880 900,838 930,806 820,782 850,752 740,726 770,694 660,668"/>
+                <polyline class="bolt b2" points="1024,900 940,880 962,844 872,822 894,790 804,768 826,736 726,714"/>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="row"><span class="row-label">神兵</span>
+      <button class="on" data-weapon="flame">火焰剑</button>
+      <button data-weapon="frost">寒霜剑</button>
+      <button data-weapon="none">不持剑</button>
+    </div>
+    <div class="row"><span class="row-label">附着特效</span>
+      <button class="on" data-fx="flame">火焰</button>
+      <button data-fx="thunder">雷电</button>
+      <button data-fx="none">关闭</button>
+    </div>
+    <div class="row"><span class="row-label">动作</span>
+      <button class="on" data-act="idle">待机呼吸</button>
+      <button data-act="slash">挥剑</button>
+      <button data-act="ult">大招</button>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>看什么：</b>① 火焰/雷电特效是否贴合剑身（特效坐标按 1024×1360 原图铺，武器动作时特效跟着一起动）；② 换寒霜剑时形状、位置完全一致，只是配色不同——证明"神兵可替换"；③ 点"不持剑"能看到干净底图，手部保留半握拳；④ 挥剑/大招时剑柄是否脱手。<br>
+    <b>说明：</b>第二把寒霜剑是从火焰剑调色生成的，不是重新绘制——形状相同是为验证替换机制，不是最终美术。特效层是动态 SVG，无新引擎、无授权。
+  </div>
+</div>
+
+<script>
+  const stage = document.getElementById('stage');
+  const weaponImg = document.getElementById('weaponImg');
+  const flameG = document.getElementById('flameG');
+  const thunderG = document.getElementById('thunderG');
+  const title = document.getElementById('stageTitle');
+  const wName = { flame:'火焰剑', frost:'寒霜剑', none:'不持剑' };
+  const fName = { flame:'火焰', thunder:'雷电', none:'无特效' };
+  let weapon='flame', fx='flame', act='idle';
+  function refreshTitle(){ title.textContent = `合成 · ${wName[weapon]} + ${fName[fx]}`; }
+  document.querySelectorAll('[data-weapon]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('[data-weapon]').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    weapon=b.dataset.weapon;
+    weaponImg.style.display = weapon==='none' ? 'none' : 'block';
+    if(weapon!=='none') weaponImg.src = weapon==='frost' ? 'divine_sword_frost.png' : 'divine_sword_flame.png';
+    refreshTitle();
+  });
+  document.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('[data-fx]').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    fx=b.dataset.fx;
+    flameG.style.display = fx==='flame' ? 'block' : 'none';
+    thunderG.style.display = fx==='thunder' ? 'block' : 'none';
+    refreshTitle();
+  });
+  document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('[data-act]').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    act=b.dataset.act;
+    stage.classList.remove('atk-slash','atk-ult');
+    void stage.offsetWidth;
+    if(act==='slash') stage.classList.add('atk-slash');
+    if(act==='ult') stage.classList.add('atk-ult');
+  });
+</script>
+</body>
+</html>

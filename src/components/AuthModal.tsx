@@ -18,10 +18,16 @@ import { useGameStore } from '../store/useGameStore';
 
 interface AuthModalProps {
   initialInviteCode?: string;
+  /** True when opened automatically because an unregistered guest completed 5 free questions */
+  guestLimitReached?: boolean;
   onClose: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ initialInviteCode = '', onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  initialInviteCode = '',
+  guestLimitReached = false,
+  onClose,
+}) => {
   const {
     authToken,
     authUser,
@@ -30,7 +36,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialInviteCode = '', on
     logoutAuth,
   } = useGameStore();
 
-  const [tab, setTab] = useState<'login' | 'register'>(initialInviteCode ? 'register' : 'login');
+  const [tab, setTab] = useState<'login' | 'register'>(
+    initialInviteCode || guestLimitReached ? 'register' : 'login'
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase());
@@ -118,6 +126,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ initialInviteCode = '', on
         </div>
 
         <div className="p-6 space-y-4">
+          {guestLimitReached && !authUser && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/60 text-amber-100 text-xs leading-relaxed font-medium">
+              ✨ <strong>已完成 5 道免费试玩题！</strong>请先注册或登录账号即可继续无限畅玩全部关卡、应劫而升与联机 PK，本地已获得的灵石与修为将自动同步保留。
+            </div>
+          )}
           {error && (
             <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-medium">
               {error}

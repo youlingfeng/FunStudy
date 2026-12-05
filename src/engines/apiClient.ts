@@ -2,7 +2,10 @@ import type {
   AuthUser,
   EnglishCampaignBookProgress,
   LeaderboardEntry,
+  MathCampaignProgress,
+  MathGradeId,
   VocabBookId,
+  VocabWord,
   WrongWordRecord,
 } from '../types/game';
 
@@ -20,10 +23,19 @@ export interface CloudProfilePayload {
   equippedSkins: Record<string, string>;
   ownedWeapons?: string[];
   equippedWeaponId?: string | null;
+  ownedArtifacts?: string[];
+  equippedArtifactId?: string | null;
   ownedPets?: string[];
   equippedPetId?: string | null;
+  ownedDomains?: string[];
+  equippedDomainId?: string | null;
   wrongWords: Record<string, WrongWordRecord>;
   englishCampaign?: Record<Exclude<VocabBookId, 'wrong_words'>, EnglishCampaignBookProgress>;
+  mathCampaign?: Record<MathGradeId, MathCampaignProgress>;
+  pendingTribulations?: number;
+  tribulationFailCount?: number;
+  tribulationCooldownUntil?: number | null;
+  tribulationWrongQueue?: VocabWord[];
 }
 
 export interface AuthResponse {

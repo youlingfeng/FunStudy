@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AuthModal } from './components/AuthModal';
 import { BattleArena } from './components/BattleArena';
-import { BreakthroughCelebration } from './components/BreakthroughCelebration';
+import { BreakthroughCelebration, preloadBreakthroughArt } from './components/BreakthroughCelebration';
 import { EnglishCampaignModal } from './components/EnglishCampaignModal';
 import { HomeLobby } from './components/HomeLobby';
 import { LeaderboardModal } from './components/LeaderboardModal';
@@ -12,7 +12,6 @@ import { ResultModal } from './components/ResultModal';
 import { SkinWardrobe } from './components/SkinWardrobe';
 import { WrongWordTomb } from './components/WrongWordTomb';
 import { getCharacterById } from './data/characters';
-import { getSkinById } from './data/skins';
 import { useGameStore } from './store/useGameStore';
 import type { BattleMode, CampaignStageConfig, MatchSummary, VocabBookId } from './types/game';
 
@@ -26,7 +25,6 @@ export const App: React.FC = () => {
     selectedArena,
     pvpQuestionCount,
     equippedCharacterId,
-    equippedSkins,
   } = useGameStore();
   const [screen, setScreen] = useState<Screen>('home');
   const [activeBattleMode, setActiveBattleMode] = useState<BattleMode>('ai');
@@ -36,6 +34,7 @@ export const App: React.FC = () => {
   const [showBreakthrough, setShowBreakthrough] = useState(false);
 
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authGateReason, setAuthGateReason] = useState<'guest_limit' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCampaignModal, setShowCampaignModal] = useState(false);
   const [activeCampaignConfig, setActiveCampaignConfig] = useState<CampaignStageConfig | null>(null);
@@ -57,11 +56,33 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const requireGuestAuthIfLocked = (): boolean => {
+    if (useGameStore.getState().isGuestLocked()) {
+      setAuthGateReason('guest_limit');
+      setShowAuthModal(true);
+      return true;
+    }
+    return false;
+  };
+
+  const handleGuestLimitReached = () => {
+    setMatchSummary(null);
+    setShowBreakthrough(false);
+    setActiveCampaignConfig(null);
+    setScreen('home');
+    setAuthGateReason('guest_limit');
+    setShowAuthModal(true);
+  };
+
   const launchBattle = (
     mode: BattleMode,
     bookOverride?: VocabBookId,
     campaignOverride?: CampaignStageConfig | null
   ) => {
+    if (requireGuestAuthIfLocked()) return;
+    if (mode === 'tribulation' && !useGameStore.getState().canAttemptTribulation()) {
+      return;
+    }
     setActiveBattleMode(mode);
     setActiveBookId(
       bookOverride ??
@@ -83,13 +104,18 @@ export const App: React.FC = () => {
   };
 
   const activeHero = getCharacterById(equippedCharacterId);
-  const activeSkin = getSkinById(equippedSkins[activeHero.id] ?? activeHero.defaultSkinId);
+
+  // 提前把当前角色的大小境界破境图载入内存，避免破境瞬间出现空白帧
+  useEffect(() => {
+    preloadBreakthroughArt(activeHero.id);
+  }, [activeHero.id]);
 
   return (
     <>
       {screen === 'home' && (
         <HomeLobby
           onStartBattle={(mode) => {
+            if (requireGuestAuthIfLocked()) return;
             if (mode === 'ai' && selectedSubject === 'english') {
               setShowCampaignModal(true);
             } else {
@@ -97,13 +123,17 @@ export const App: React.FC = () => {
             }
           }}
           onOpenOnlinePk={() => {
+            if (requireGuestAuthIfLocked()) return;
             setUrlRoomCode('');
             setMatchSummary(null);
             setScreen('online_pk');
           }}
           onOpenWardrobe={() => setScreen('wardrobe')}
           onOpenWrongWords={() => setScreen('wrong_words')}
-          onOpenAuth={() => setShowAuthModal(true)}
+          onOpenAuth={() => {
+            setAuthGateReason(null);
+            setShowAuthModal(true);
+          }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
         />
       )}
@@ -133,6 +163,7 @@ export const App: React.FC = () => {
             setScreen('home');
           }}
           onFinish={handleBattleFinish}
+          onGuestLimitReached={handleGuestLimitReached}
         />
       )}
 
@@ -149,6 +180,7 @@ export const App: React.FC = () => {
             setScreen('home');
           }}
           onFinish={handleBattleFinish}
+          onGuestLimitReached={handleGuestLimitReached}
         />
       )}
 
@@ -168,8 +200,10 @@ export const App: React.FC = () => {
       {showAuthModal && (
         <AuthModal
           initialInviteCode={urlInviteCode}
+          guestLimitReached={authGateReason === 'guest_limit'}
           onClose={() => {
             setShowAuthModal(false);
+            setAuthGateReason(null);
             setUrlInviteCode('');
           }}
         />
@@ -189,8 +223,14 @@ export const App: React.FC = () => {
       {matchSummary?.breakthroughInfo && showBreakthrough && (
         <BreakthroughCelebration
           info={matchSummary.breakthroughInfo}
-          heroImageUrl={activeSkin.imageUrl}
-          onContinue={() => setShowBreakthrough(false)}
+          characterId={activeHero.id}
+          onContinue={() => {
+            // 破境后不再进战报弹窗，直接回主页
+            setShowBreakthrough(false);
+            setMatchSummary(null);
+            setActiveCampaignConfig(null);
+            setScreen('home');
+          }}
         />
       )}
 
@@ -210,12 +250,22 @@ export const App: React.FC = () => {
       {matchSummary && !matchSummary.localPvpDetails && !showBreakthrough && (
         <ResultModal
           summary={matchSummary}
+          onStartTribulation={
+            useGameStore.getState().canAttemptTribulation()
+              ? () => launchBattle('tribulation', selectedBook, null)
+              : undefined
+          }
           onRematch={() => {
+            if (requireGuestAuthIfLocked()) {
+              setMatchSummary(null);
+              setScreen('home');
+              return;
+            }
             if (matchSummary.mode === 'online_pvp') {
               setMatchSummary(null);
               setBattleKey((k) => k + 1);
               setScreen('online_pk');
-            } else if (matchSummary.campaignInfo) {
+            } else if (matchSummary.campaignInfo && matchSummary.campaignInfo.subjectId !== 'math') {
               const ci = matchSummary.campaignInfo;
               if (ci.cleared && ci.nextUnitUnlocked) {
                 launchBattle('ai', ci.bookId, {

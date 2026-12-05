@@ -121,6 +121,8 @@ function defaultProfile(username) {
     },
     ownedWeapons: [],
     equippedWeaponId: null,
+    ownedArtifacts: [],
+    equippedArtifactId: null,
     ownedPets: [],
     equippedPetId: null,
     wrongWords: {},
@@ -143,110 +145,64 @@ console.log(
   `[Server] Loaded K-12 vocab pools: primary=${vocabPools.primary.length}, middle=${vocabPools.middle.length}, high=${vocabPools.high.length}`
 );
 
-// ===== CHARACTER & REALM STATS MIRROR FOR AUTHORITATIVE COMBAT =====
-const MAJOR_STATS = [
-  { hp: 110, atk: 18, critMs: 2600 },
-  { hp: 145, atk: 23, critMs: 2900 },
-  { hp: 190, atk: 29, critMs: 3100 },
-  { hp: 245, atk: 36, critMs: 3250 },
-  { hp: 310, atk: 44, critMs: 3400 },
-  { hp: 385, atk: 53, critMs: 3500 },
-  { hp: 470, atk: 63, critMs: 3600 },
-  { hp: 565, atk: 74, critMs: 3750 },
-  { hp: 680, atk: 88, critMs: 4000 },
-];
-
+// ===== FAIR COSMETIC-ONLY COMBAT CONFIG (NO REALM/GEAR/CHAR ATK OR HP BONUSES!) =====
 const CHAR_STATS = {
   lin_qingfeng: {
     hpBonus: 1.0,
-    atkBonus: 1.08,
-    critBonus: 0.15,
-    ultMult: 2.25,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
     ultName: '万剑归宗',
-    ultSub: '青莲剑域 · 破甲疾斩',
-    armorBreak: true,
+    ultSub: '青莲剑域 · 剑影凌霄',
   },
   su_hongxiu: {
-    hpBonus: 1.08,
-    atkBonus: 1.02,
-    critBonus: 0.08,
-    ultMult: 1.95,
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
     ultName: '红莲焚天诀',
-    ultSub: '业火莲华 · 浴火回春',
-    healPct: 0.18,
+    ultSub: '业火莲华 · 绯焰凌空',
   },
   mo_chen: {
-    hpBonus: 1.12,
-    atkBonus: 1.04,
-    critBonus: 0.1,
-    ultMult: 2.05,
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
     ultName: '九霄神雷引',
-    ultSub: '天机符阵 · 护体玄雷',
-    shieldPct: 0.22,
+    ultSub: '天机符阵 · 紫霄降雷',
   },
   gu_changge: {
-    hpBonus: 1.02,
-    atkBonus: 1.06,
-    critBonus: 0.14,
-    ultMult: 2.1,
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
     ultName: '山河画卷斩',
-    ultSub: '太虚风云 · 真气回流',
-    mpRefund: 35,
+    ultSub: '太虚风云 · 泼墨山河',
   },
   yun_nishang: {
-    hpBonus: 1.18,
-    atkBonus: 0.96,
-    critBonus: 0.08,
-    ultMult: 1.85,
-    ultName: '九转回春阵',
-    ultSub: '灵蝶花雨 · 护体圣愈',
-    healPct: 0.24,
-    shieldPct: 0.12,
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
+    ultName: '九转花语阵',
+    ultSub: '灵蝶花雨 · 青莲流辉',
   },
   tie_zhan: {
-    hpBonus: 1.15,
-    atkBonus: 1.12,
-    critBonus: 0.12,
-    ultMult: 2.45,
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    ultMult: 2.0,
     ultName: '苍龙裂地斩',
-    ultSub: '霸刀无双 · 破甲狂斩',
-    armorBreak: true,
+    ultSub: '霸刀无双 · 金龙破空',
   },
 };
 
-const WEAPON_ATK = {
-  // 10 Mythological Flying Swords & Legendary Artifacts (神兵法宝)
-  fb_qinglian: 3,
-  fb_taie: 6,
-  fb_hulu: 7,
-  fb_bajiao: 11,
-  fb_ziying: 15,
-  fb_linglong: 16,
-  fb_zhuxian: 21,
-  fb_fantian: 23,
-  fb_xuanyuan: 29,
-  fb_donghuang: 31,
-  // Legacy IDs for backwards compatibility
-  wp_qingfeng: 3,
-  wp_hanshuang: 6,
-  wp_chiyan: 11,
-  wp_zixiao: 15,
-  wp_xinghe: 21,
-  wp_xuanyuan: 29,
-};
-
-function computeStats(realmIndex, charId, weaponId) {
-  const clamped = Math.max(0, Math.min(26, Number(realmIndex) || 0));
-  const major = MAJOR_STATS[Math.floor(clamped / 3)];
-  const sub = clamped % 3;
-  const baseHp = Math.round(major.hp * (1 + sub * 0.1));
-  const baseAtk = Math.round(major.atk * (1 + sub * 0.08));
+function computeStats(_realmIndex, charId, _weaponId, _artifactId) {
   const c = CHAR_STATS[charId] || CHAR_STATS.lin_qingfeng;
-  const wpAtk = WEAPON_ATK[weaponId] || 0;
   return {
-    maxHp: Math.round(baseHp * c.hpBonus),
-    baseAttack: Math.round(baseAtk * c.atkBonus + wpAtk),
-    critWindowMs: major.critMs,
+    maxHp: 200,
+    baseAttack: 20,
+    critWindowMs: 2800,
     charMeta: c,
   };
 }
@@ -734,13 +690,14 @@ const rooms = new Map(); // roomCode -> RoomState
 let matchQueue = []; // Array<{ socketId, bookId, arenaId, player }>
 
 function buildRoomPlayer(socketId, info) {
-  const stats = computeStats(info.realmIndex, info.characterId, info.weaponId);
+  const stats = computeStats(info.realmIndex, info.characterId, info.weaponId, info.artifactId);
   return {
     socketId,
     displayName: info.displayName || '青云道友',
     characterId: info.characterId || 'lin_qingfeng',
     skinId: info.skinId || 'lin_t1',
     weaponId: info.weaponId || null,
+    artifactId: info.artifactId || null,
     petId: info.petId || null,
     realmIndex: Number(info.realmIndex) || 0,
     maxHp: stats.maxHp,
@@ -768,6 +725,7 @@ function serializeRoom(room) {
           characterId: p.characterId,
           skinId: p.skinId,
           weaponId: p.weaponId,
+          artifactId: p.artifactId,
           petId: p.petId,
           realmIndex: p.realmIndex,
           hp: p.hp,

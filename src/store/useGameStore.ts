@@ -2,9 +2,10 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CHARACTERS, getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
-import { getRealmByIndex, isMajorBreakthroughStage, REALM_STAGES } from '../data/realms';
+import { canPurchaseDomain, getDomainById, normalizeDomainId } from '../data/domains';
+import { getRealmByIndex, REALM_STAGES } from '../data/realms';
 import { getSkinById, normalizeSkinId } from '../data/skins';
-import { getWeaponById } from '../data/weapons';
+import { getArtifactById, getSpiritWeaponById, normalizeTreasureId } from '../data/weapons';
 import { apiClient, type CloudProfilePayload } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import type {
@@ -12,6 +13,7 @@ import type {
   AuthUser,
   EnglishCampaignBookProgress,
   EnglishCampaignCheckpoint,
+  MathCampaignProgress,
   MathGradeId,
   PvpQuestionCount,
   QuestionPreference,
@@ -23,6 +25,10 @@ import type {
 
 type CoreBookId = Exclude<VocabBookId, 'wrong_words'>;
 
+export const TRIBULATION_MAX_FAILS = 3;
+export const TRIBULATION_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
+export const GUEST_FREE_QUESTION_LIMIT = 5;
+
 function createDefaultCampaign(): Record<CoreBookId, EnglishCampaignBookProgress> {
   return {
     primary: { unlockedUnit: 1, clearedUnits: [], checkpoints: {} },
@@ -31,9 +37,18 @@ function createDefaultCampaign(): Record<CoreBookId, EnglishCampaignBookProgress
   };
 }
 
+function createDefaultMathCampaign(): Record<MathGradeId, MathCampaignProgress> {
+  return {
+    math_low: { unlockedStage: 1, clearedStages: [] },
+    math_mid: { unlockedStage: 1, clearedStages: [] },
+    math_high: { unlockedStage: 1, clearedStages: [] },
+  };
+}
+
 interface GameState {
   playerName: string;
   realmIndex: number;
+  /** Legacy field preserved at 0 for cloud payload compatibility (realm advances solely via 应劫而升!) */
   exp: number;
   spiritStones: number;
   totalWins: number;
@@ -41,7 +56,7 @@ interface GameState {
   bestCombo: number;
 
   selectedSubject: SubjectId;
-  selectedBook: Exclude<VocabBookId, 'wrong_words'>;
+  selectedBook: CoreBookId;
   selectedMathGrade: MathGradeId;
   selectedUnit: number;
   questionPreference: QuestionPreference;
@@ -57,13 +72,32 @@ interface GameState {
   ownedWeapons: string[];
   equippedWeaponId: string | null;
 
+  ownedArtifacts: string[];
+  equippedArtifactId: string | null;
+
   ownedPets: string[];
   equippedPetId: string | null;
+
+  ownedDomains: string[];
+  equippedDomainId: string | null;
 
   p2CharacterId: string;
   pvpQuestionCount: PvpQuestionCount;
   wrongWords: Record<string, WrongWordRecord>;
   englishCampaign: Record<CoreBookId, EnglishCampaignBookProgress>;
+  mathCampaign: Record<MathGradeId, MathCampaignProgress>;
+
+  /** Number of unlocked 应劫而升 (Tribulation) chances (0 or 1; reset to 0 after passing until next stage clear!) */
+  pendingTribulations: number;
+  /** Consecutive failures in 应劫而升 (0..3; reaching 3 triggers 1-hour cooldown) */
+  tribulationFailCount: number;
+  /** Epoch ms when the 1-hour 应劫而升 cooldown ends, or null if not cooling down */
+  tribulationCooldownUntil: number | null;
+  /** Wrong questions accumulated from campaign/battles to appear first in the next 应劫而升 */
+  tribulationWrongQueue: VocabWord[];
+  /** Number of questions answered while not logged in (guest limit = 5) */
+  guestAnsweredCount: number;
+
   purchasePolicyV2?: boolean;
 
   authToken: string | null;
@@ -71,7 +105,7 @@ interface GameState {
 
   setPlayerName: (name: string) => void;
   setSelectedSubject: (subject: SubjectId) => void;
-  setSelectedBook: (book: Exclude<VocabBookId, 'wrong_words'>) => void;
+  setSelectedBook: (book: CoreBookId) => void;
   setSelectedMathGrade: (grade: MathGradeId) => void;
   setSelectedUnit: (unit: number) => void;
   setQuestionPreference: (pref: QuestionPreference) => void;
@@ -90,25 +124,58 @@ interface GameState {
   equipWeapon: (weaponId: string | null) => void;
   unlockWeapon: (weaponId: string) => boolean;
 
+  equipArtifact: (artifactId: string | null) => void;
+  unlockArtifact: (artifactId: string) => boolean;
+
   equipPet: (petId: string | null) => void;
   unlockPet: (petId: string) => boolean;
+
+  equipDomain: (domainId: string | null) => void;
+  unlockDomain: (domainId: string) => boolean;
+  addDevTestStones: (amount: number) => void;
+  devSetRealmIndex: (index: number) => void;
+  devUnlockAllStages: () => void;
+  devSetMathStage: (gradeId: MathGradeId, stage: number) => void;
+  devGrantTribulationChances: (count: number) => void;
+  devClearTribulationCooldown: () => void;
+  devSeedWrongWords: () => void;
+  devResetProgress: () => void;
+  devResetGuestLimit: () => void;
+
+  incrementGuestAnswered: () => number;
+  isGuestLocked: () => boolean;
 
   recordWrongWord: (word: VocabWord, wrongAnswer?: string) => void;
   recordDemonTrialCorrect: (wordId: string) => boolean;
   removeWrongWord: (wordId: string) => void;
 
   saveCampaignCheckpoint: (bookId: CoreBookId, unit: number, cp: EnglishCampaignCheckpoint) => void;
-  clearCampaignUnit: (bookId: CoreBookId, unit: number, maxUnits: number) => number;
+  clearCampaignUnit: (
+    bookId: CoreBookId,
+    unit: number,
+    maxUnits: number
+  ) => { nextUnlocked: number; isFirstClear: boolean };
+  clearMathStage: (
+    gradeId: MathGradeId,
+    stage: number,
+    maxStages: number
+  ) => { nextUnlocked: number; isFirstClear: boolean };
   resetCampaignCheckpoint: (bookId: CoreBookId, unit: number) => void;
 
   applyMatchRewards: (params: {
     won: boolean;
-    expGained: number;
+    expGained?: number;
     stonesGained: number;
     maxCombo: number;
     isTribulation: boolean;
-  }) => { brokeThroughTo?: string; leveledSubStageTo?: string };
+  }) => {
+    brokeThroughTo?: string;
+    leveledSubStageTo?: string;
+    failCountAfter?: number;
+    cooldownUntil?: number | null;
+  };
 
+  getTribulationCooldownRemainingMs: () => number;
   canAttemptTribulation: () => boolean;
 
   exportCloudProfile: () => CloudProfilePayload;
@@ -163,13 +230,27 @@ export const useGameStore = create<GameState>()(
       ownedWeapons: [],
       equippedWeaponId: null,
 
+      ownedArtifacts: [],
+      equippedArtifactId: null,
+
       ownedPets: [],
       equippedPetId: null,
+
+      ownedDomains: [],
+      equippedDomainId: null,
 
       p2CharacterId: 'su_hongxiu',
       pvpQuestionCount: 15,
       wrongWords: {},
       englishCampaign: createDefaultCampaign(),
+      mathCampaign: createDefaultMathCampaign(),
+
+      pendingTribulations: 0,
+      tribulationFailCount: 0,
+      tribulationCooldownUntil: null,
+      tribulationWrongQueue: [],
+      guestAnsweredCount: 0,
+
       purchasePolicyV2: true,
 
       authToken: null,
@@ -264,16 +345,73 @@ export const useGameStore = create<GameState>()(
       unlockWeapon: (weaponId) => {
         const state = get();
         if (state.ownedWeapons.includes(weaponId)) return true;
-        const wp = getWeaponById(weaponId);
+        const wp = getSpiritWeaponById(weaponId);
         if (!wp) return false;
         if (state.spiritStones < wp.price) return false;
         set({
           spiritStones: state.spiritStones - wp.price,
-          ownedWeapons: [...state.ownedWeapons, weaponId],
-          equippedWeaponId: weaponId,
+          ownedWeapons: [...state.ownedWeapons, wp.id],
+          equippedWeaponId: wp.id,
         });
         scheduleCloudSync(get);
         return true;
+      },
+
+      equipArtifact: (artifactId) => {
+        if (artifactId === null) {
+          set({ equippedArtifactId: null });
+          scheduleCloudSync(get);
+          return;
+        }
+        const state = get();
+        if (!state.ownedArtifacts.includes(artifactId)) return;
+        set({ equippedArtifactId: artifactId });
+        scheduleCloudSync(get);
+      },
+
+      unlockArtifact: (artifactId) => {
+        const state = get();
+        if (state.ownedArtifacts.includes(artifactId)) return true;
+        const art = getArtifactById(artifactId);
+        if (!art) return false;
+        if (state.spiritStones < art.price) return false;
+        set({
+          spiritStones: state.spiritStones - art.price,
+          ownedArtifacts: [...state.ownedArtifacts, art.id],
+          equippedArtifactId: art.id,
+        });
+        scheduleCloudSync(get);
+        return true;
+      },
+
+      unlockDomain: (domainId) => {
+        const state = get();
+        const norm = normalizeDomainId(domainId);
+        if (state.ownedDomains.includes(norm)) return true;
+        const domain = getDomainById(norm);
+        if (!domain) return false;
+        if (!canPurchaseDomain(domain)) return false;
+        if (state.spiritStones < domain.price) return false;
+        set({
+          spiritStones: state.spiritStones - domain.price,
+          ownedDomains: Array.from(new Set([...state.ownedDomains, domain.id])),
+          equippedDomainId: domain.id,
+        });
+        scheduleCloudSync(get);
+        return true;
+      },
+
+      equipDomain: (domainId) => {
+        if (domainId === null) {
+          set({ equippedDomainId: null });
+          scheduleCloudSync(get);
+          return;
+        }
+        const state = get();
+        const norm = normalizeDomainId(domainId);
+        if (!state.ownedDomains.includes(norm)) return;
+        set({ equippedDomainId: norm });
+        scheduleCloudSync(get);
       },
 
       equipPet: (petId) => {
@@ -303,9 +441,147 @@ export const useGameStore = create<GameState>()(
         return true;
       },
 
+      addDevTestStones: (amount) => {
+        if (!import.meta.env.DEV) return;
+        set((s) => ({ spiritStones: s.spiritStones + amount }));
+      },
+
+      devSetRealmIndex: (index) => {
+        if (!import.meta.env.DEV) return;
+        const clamped = Math.max(0, Math.min(REALM_STAGES.length - 1, Math.round(index)));
+        set({ realmIndex: clamped });
+      },
+
+      devUnlockAllStages: () => {
+        if (!import.meta.env.DEV) return;
+        set((s) => {
+          const baseEn = s.englishCampaign ?? createDefaultCampaign();
+          const baseMath = s.mathCampaign ?? createDefaultMathCampaign();
+          return {
+            englishCampaign: {
+              primary: { ...baseEn.primary, unlockedUnit: 14 },
+              middle: { ...baseEn.middle, unlockedUnit: 39 },
+              high: { ...baseEn.high, unlockedUnit: 74 },
+            },
+            mathCampaign: {
+              math_low: { ...baseMath.math_low, unlockedStage: 20 },
+              math_mid: { ...baseMath.math_mid, unlockedStage: 20 },
+              math_high: { ...baseMath.math_high, unlockedStage: 20 },
+            },
+          };
+        });
+      },
+
+      devSetMathStage: (gradeId, stage) => {
+        if (!import.meta.env.DEV) return;
+        const clamped = Math.max(1, Math.min(20, Math.round(stage)));
+        set((s) => {
+          const baseMath = s.mathCampaign ?? createDefaultMathCampaign();
+          const cur = baseMath[gradeId] ?? { unlockedStage: 1, clearedStages: [] };
+          return {
+            mathCampaign: {
+              ...baseMath,
+              [gradeId]: {
+                ...cur,
+                unlockedStage: clamped,
+              },
+            },
+          };
+        });
+      },
+
+      devGrantTribulationChances: (_count) => {
+        if (!import.meta.env.DEV) return;
+        set((s) => ({
+          pendingTribulations: s.realmIndex < REALM_STAGES.length - 1 ? 1 : 0,
+          tribulationCooldownUntil: null,
+          tribulationFailCount: 0,
+        }));
+      },
+
+      devClearTribulationCooldown: () => {
+        if (!import.meta.env.DEV) return;
+        set({
+          tribulationCooldownUntil: null,
+          tribulationFailCount: 0,
+        });
+      },
+
+      devSeedWrongWords: () => {
+        if (!import.meta.env.DEV) return;
+        const samples: VocabWord[] = [
+          { id: 'dev_w1', word: 'celestial', phonetic: '/səˈlestʃəl/', pos: 'adj.', meaning: '天上的；仙界的', book: 'high', unit: 1 },
+          { id: 'dev_w2', word: 'serene', phonetic: '/səˈriːn/', pos: 'adj.', meaning: '宁静的；安详的', book: 'high', unit: 1 },
+          { id: 'dev_w3', word: 'luminous', phonetic: '/ˈluːmɪnəs/', pos: 'adj.', meaning: '发光的；明亮的', book: 'middle', unit: 1 },
+          { id: 'dev_w4', word: 'harmony', phonetic: '/ˈhɑːrməni/', pos: 'n.', meaning: '和谐；融洽', book: 'middle', unit: 1 },
+          { id: 'dev_w5', word: 'phoenix', phonetic: '/ˈfiːnɪks/', pos: 'n.', meaning: '凤凰；不死鸟', book: 'primary', unit: 1 },
+        ];
+        set((s) => {
+          const nextWrong = { ...s.wrongWords };
+          const curQueue = [...(s.tribulationWrongQueue ?? [])];
+          const now = Date.now();
+          for (const w of samples) {
+            if (!nextWrong[w.id]) {
+              nextWrong[w.id] = {
+                word: w,
+                wrongCount: 1,
+                streakCorrect: 0,
+                lastWrongAt: now,
+                lastWrongAnswer: '（本地测试注入错题）',
+              };
+            }
+            if (!curQueue.some((item) => item.id === w.id)) {
+              curQueue.push(w);
+            }
+          }
+          return {
+            wrongWords: nextWrong,
+            tribulationWrongQueue: curQueue,
+          };
+        });
+      },
+
+      devResetProgress: () => {
+        if (!import.meta.env.DEV) return;
+        set({
+          realmIndex: 0,
+          exp: 0,
+          englishCampaign: createDefaultCampaign(),
+          mathCampaign: createDefaultMathCampaign(),
+          pendingTribulations: 0,
+          tribulationFailCount: 0,
+          tribulationCooldownUntil: null,
+          tribulationWrongQueue: [],
+          guestAnsweredCount: 0,
+        });
+      },
+
+      devResetGuestLimit: () => {
+        if (!import.meta.env.DEV) return;
+        set({ guestAnsweredCount: 0 });
+      },
+
+      incrementGuestAnswered: () => {
+        const s = get();
+        if (s.authToken && s.authUser) return 0;
+        const next = (s.guestAnsweredCount ?? 0) + 1;
+        set({ guestAnsweredCount: next });
+        return next;
+      },
+
+      isGuestLocked: () => {
+        const s = get();
+        if (s.authToken && s.authUser) return false;
+        return (s.guestAnsweredCount ?? 0) >= GUEST_FREE_QUESTION_LIMIT;
+      },
+
       recordWrongWord: (word, wrongAnswer) => {
         set((s) => {
           const existing = s.wrongWords[word.id];
+          const curQueue = s.tribulationWrongQueue ?? [];
+          const nextQueue = curQueue.some((w) => w.id === word.id)
+            ? curQueue
+            : [...curQueue, word];
           return {
             wrongWords: {
               ...s.wrongWords,
@@ -317,6 +593,7 @@ export const useGameStore = create<GameState>()(
                 lastWrongAnswer: wrongAnswer ?? existing?.lastWrongAnswer,
               },
             },
+            tribulationWrongQueue: nextQueue,
           };
         });
         scheduleCloudSync(get);
@@ -375,15 +652,19 @@ export const useGameStore = create<GameState>()(
 
       clearCampaignUnit: (bookId, unit, maxUnits) => {
         let nextUnlocked = unit;
+        let isFirstClear = false;
         set((s) => {
           const base = s.englishCampaign ?? createDefaultCampaign();
           const bookProg = base[bookId] ?? { unlockedUnit: 1, clearedUnits: [], checkpoints: {} };
           const nextCheckpoints = { ...bookProg.checkpoints };
           delete nextCheckpoints[unit];
-          const clearedUnits = bookProg.clearedUnits.includes(unit)
-            ? bookProg.clearedUnits
-            : [...bookProg.clearedUnits, unit].sort((a, b) => a - b);
+          isFirstClear = !bookProg.clearedUnits.includes(unit);
+          const clearedUnits = isFirstClear
+            ? [...bookProg.clearedUnits, unit].sort((a, b) => a - b)
+            : bookProg.clearedUnits;
           nextUnlocked = Math.min(maxUnits, Math.max(bookProg.unlockedUnit, unit + 1));
+          const canUnlockTrib = s.realmIndex < REALM_STAGES.length - 1;
+          const nextPending = isFirstClear && canUnlockTrib ? 1 : (s.pendingTribulations ?? 0);
           return {
             englishCampaign: {
               ...base,
@@ -393,10 +674,39 @@ export const useGameStore = create<GameState>()(
                 checkpoints: nextCheckpoints,
               },
             },
+            pendingTribulations: nextPending,
           };
         });
         scheduleCloudSync(get);
-        return nextUnlocked;
+        return { nextUnlocked, isFirstClear };
+      },
+
+      clearMathStage: (gradeId, stage, maxStages) => {
+        let nextUnlocked = stage;
+        let isFirstClear = false;
+        set((s) => {
+          const base = s.mathCampaign ?? createDefaultMathCampaign();
+          const prog = base[gradeId] ?? { unlockedStage: 1, clearedStages: [] };
+          isFirstClear = !prog.clearedStages.includes(stage);
+          const clearedStages = isFirstClear
+            ? [...prog.clearedStages, stage].sort((a, b) => a - b)
+            : prog.clearedStages;
+          nextUnlocked = Math.min(maxStages, Math.max(prog.unlockedStage, stage + 1));
+          const canUnlockTrib = s.realmIndex < REALM_STAGES.length - 1;
+          const nextPending = isFirstClear && canUnlockTrib ? 1 : (s.pendingTribulations ?? 0);
+          return {
+            mathCampaign: {
+              ...base,
+              [gradeId]: {
+                unlockedStage: nextUnlocked,
+                clearedStages,
+              },
+            },
+            pendingTribulations: nextPending,
+          };
+        });
+        scheduleCloudSync(get);
+        return { nextUnlocked, isFirstClear };
       },
 
       resetCampaignCheckpoint: (bookId, unit) => {
@@ -418,56 +728,76 @@ export const useGameStore = create<GameState>()(
         scheduleCloudSync(get);
       },
 
-      canAttemptTribulation: () => {
+      getTribulationCooldownRemainingMs: () => {
         const s = get();
-        const realm = getRealmByIndex(s.realmIndex);
-        return isMajorBreakthroughStage(s.realmIndex) && s.exp >= realm.requiredExp;
+        if (!s.tribulationCooldownUntil) return 0;
+        return Math.max(0, s.tribulationCooldownUntil - Date.now());
       },
 
-      applyMatchRewards: ({ won, expGained, stonesGained, maxCombo, isTribulation }) => {
+      canAttemptTribulation: () => {
         const s = get();
-        let nextRealmIndex = s.realmIndex;
-        let nextExp = s.exp + expGained;
-        let nextStones = s.spiritStones + stonesGained;
-        let brokeThroughTo: string | undefined;
-        let leveledSubStageTo: string | undefined;
+        if (s.realmIndex >= REALM_STAGES.length - 1) return false;
+        if ((s.pendingTribulations ?? 0) <= 0) return false;
+        if (s.tribulationCooldownUntil && Date.now() < s.tribulationCooldownUntil) return false;
+        return true;
+      },
 
-        if (isTribulation && won && isMajorBreakthroughStage(nextRealmIndex)) {
-          const currentRealm = getRealmByIndex(nextRealmIndex);
-          nextExp = Math.max(0, nextExp - currentRealm.requiredExp);
-          nextRealmIndex = Math.min(REALM_STAGES.length - 1, nextRealmIndex + 1);
-          nextStones += 120;
-          brokeThroughTo = getRealmByIndex(nextRealmIndex).fullName;
-        } else {
-          while (nextRealmIndex < REALM_STAGES.length - 1) {
-            const cur = getRealmByIndex(nextRealmIndex);
-            if (isMajorBreakthroughStage(nextRealmIndex)) {
-              if (nextExp > cur.requiredExp) {
-                nextExp = cur.requiredExp;
-              }
-              break;
-            }
-            if (nextExp >= cur.requiredExp) {
-              nextExp -= cur.requiredExp;
-              nextRealmIndex += 1;
-              leveledSubStageTo = getRealmByIndex(nextRealmIndex).fullName;
-            } else {
-              break;
+      applyMatchRewards: ({ won, stonesGained, maxCombo, isTribulation }) => {
+        const s = get();
+        // Winning awards ONLY Spirit Stones (NO EXP grinding); defeat awards 0 stones!
+        const awardedStones = won ? Math.max(0, stonesGained) : 0;
+        let nextRealmIndex = s.realmIndex;
+        let nextStones = s.spiritStones + awardedStones;
+        let nextPendingTrib = s.pendingTribulations ?? 0;
+        let nextFailCount = s.tribulationFailCount ?? 0;
+        let nextCooldownUntil = s.tribulationCooldownUntil ?? null;
+        let nextWrongQueue = s.tribulationWrongQueue ?? [];
+        let brokeThroughTo: string | undefined;
+
+        // Clear any expired cooldown before evaluating
+        if (nextCooldownUntil && Date.now() >= nextCooldownUntil) {
+          nextCooldownUntil = null;
+          nextFailCount = 0;
+        }
+
+        if (isTribulation) {
+          if (won && nextRealmIndex < REALM_STAGES.length - 1) {
+            nextRealmIndex = Math.min(REALM_STAGES.length - 1, nextRealmIndex + 1);
+            // 渡劫成功后立刻清零资格，必须等下次通关新关卡后才再次解锁！
+            nextPendingTrib = 0;
+            nextFailCount = 0;
+            nextCooldownUntil = null;
+            nextWrongQueue = [];
+            nextStones += 120;
+            brokeThroughTo = getRealmByIndex(nextRealmIndex).fullName;
+          } else if (!won) {
+            nextFailCount += 1;
+            if (nextFailCount >= TRIBULATION_MAX_FAILS) {
+              nextFailCount = TRIBULATION_MAX_FAILS;
+              nextCooldownUntil = Date.now() + TRIBULATION_COOLDOWN_MS;
             }
           }
         }
 
         set({
           realmIndex: nextRealmIndex,
-          exp: nextExp,
+          exp: 0,
           spiritStones: nextStones,
+          pendingTribulations: nextPendingTrib,
+          tribulationFailCount: nextFailCount,
+          tribulationCooldownUntil: nextCooldownUntil,
+          tribulationWrongQueue: nextWrongQueue,
           totalMatches: s.totalMatches + 1,
           totalWins: s.totalWins + (won ? 1 : 0),
           bestCombo: Math.max(s.bestCombo, maxCombo),
         });
 
         scheduleCloudSync(get);
-        return { brokeThroughTo, leveledSubStageTo };
+        return {
+          brokeThroughTo,
+          failCountAfter: nextFailCount,
+          cooldownUntil: nextCooldownUntil,
+        };
       },
 
       exportCloudProfile: () => {
@@ -475,7 +805,7 @@ export const useGameStore = create<GameState>()(
         return {
           playerName: s.playerName,
           realmIndex: s.realmIndex,
-          exp: s.exp,
+          exp: 0,
           spiritStones: s.spiritStones,
           totalWins: s.totalWins,
           totalMatches: s.totalMatches,
@@ -486,10 +816,19 @@ export const useGameStore = create<GameState>()(
           equippedSkins: s.equippedSkins,
           ownedWeapons: s.ownedWeapons,
           equippedWeaponId: s.equippedWeaponId,
+          ownedArtifacts: s.ownedArtifacts,
+          equippedArtifactId: s.equippedArtifactId,
           ownedPets: s.ownedPets,
           equippedPetId: s.equippedPetId,
+          ownedDomains: s.ownedDomains,
+          equippedDomainId: s.equippedDomainId,
           wrongWords: s.wrongWords,
           englishCampaign: s.englishCampaign,
+          mathCampaign: s.mathCampaign,
+          pendingTribulations: s.pendingTribulations,
+          tribulationFailCount: s.tribulationFailCount,
+          tribulationCooldownUntil: s.tribulationCooldownUntil,
+          tribulationWrongQueue: s.tribulationWrongQueue,
         };
       },
 
@@ -513,8 +852,8 @@ export const useGameStore = create<GameState>()(
             ...(profile
               ? {
                   playerName: profile.playerName || s.playerName,
-                  realmIndex: profile.realmIndex ?? s.realmIndex,
-                  exp: profile.exp ?? s.exp,
+                  realmIndex: Math.min(REALM_STAGES.length - 1, profile.realmIndex ?? s.realmIndex),
+                  exp: 0,
                   spiritStones: profile.spiritStones ?? s.spiritStones,
                   totalWins: profile.totalWins ?? s.totalWins,
                   totalMatches: profile.totalMatches ?? s.totalMatches,
@@ -530,13 +869,33 @@ export const useGameStore = create<GameState>()(
                     profile.equippedWeaponId !== undefined
                       ? profile.equippedWeaponId
                       : s.equippedWeaponId,
+                  ownedArtifacts: profile.ownedArtifacts ?? s.ownedArtifacts,
+                  equippedArtifactId:
+                    profile.equippedArtifactId !== undefined
+                      ? profile.equippedArtifactId
+                      : s.equippedArtifactId,
                   ownedPets: profile.ownedPets ?? s.ownedPets,
                   equippedPetId:
                     profile.equippedPetId !== undefined ? profile.equippedPetId : s.equippedPetId,
+                  ownedDomains: profile.ownedDomains ?? s.ownedDomains,
+                  equippedDomainId:
+                    profile.equippedDomainId !== undefined
+                      ? profile.equippedDomainId
+                      : s.equippedDomainId,
                   wrongWords: profile.wrongWords || s.wrongWords,
                   englishCampaign: profile.englishCampaign
                     ? { ...createDefaultCampaign(), ...profile.englishCampaign }
                     : s.englishCampaign,
+                  mathCampaign: profile.mathCampaign
+                    ? { ...createDefaultMathCampaign(), ...profile.mathCampaign }
+                    : s.mathCampaign,
+                  pendingTribulations: profile.pendingTribulations ?? s.pendingTribulations,
+                  tribulationFailCount: profile.tribulationFailCount ?? s.tribulationFailCount,
+                  tribulationCooldownUntil:
+                    profile.tribulationCooldownUntil !== undefined
+                      ? profile.tribulationCooldownUntil
+                      : s.tribulationCooldownUntil,
+                  tribulationWrongQueue: profile.tribulationWrongQueue ?? s.tribulationWrongQueue,
                 }
               : {}),
           };
@@ -549,7 +908,7 @@ export const useGameStore = create<GameState>()(
     }),
     {
       name: 'funstudy-xianxia-save-v1',
-      version: 5,
+      version: 6,
       migrate: (persisted: unknown, version: number) => {
         const state = (persisted || {}) as Partial<GameState>;
         if (version < 2) {
@@ -567,7 +926,6 @@ export const useGameStore = create<GameState>()(
           state.avatarStyle = 'portrait';
         }
         if (version < 5) {
-          // Restore production initial state from previous 100,000 test spirit stones
           state.realmIndex = 0;
           state.exp = 0;
           state.spiritStones = 120;
@@ -586,11 +944,28 @@ export const useGameStore = create<GameState>()(
           state.authToken = null;
           state.authUser = null;
         }
+        if (version < 6) {
+          state.exp = 0;
+          if (!state.mathCampaign) state.mathCampaign = createDefaultMathCampaign();
+          const ec = state.englishCampaign ?? createDefaultCampaign();
+          const totalCleared =
+            (ec.primary?.clearedUnits?.length ?? 0) +
+            (ec.middle?.clearedUnits?.length ?? 0) +
+            (ec.high?.clearedUnits?.length ?? 0);
+          const curRealm = Math.min(REALM_STAGES.length - 1, state.realmIndex ?? 0);
+          state.realmIndex = curRealm;
+          state.pendingTribulations = totalCleared > curRealm ? 1 : 0;
+          state.tribulationFailCount = state.tribulationFailCount ?? 0;
+          state.tribulationCooldownUntil = state.tribulationCooldownUntil ?? null;
+          state.tribulationWrongQueue = state.tribulationWrongQueue ?? [];
+        }
         return state as GameState;
       },
       onRehydrateStorage: () => (state) => {
         if (state) {
           soundEngine.muted = state.muted;
+          state.exp = 0;
+          state.realmIndex = Math.max(0, Math.min(REALM_STAGES.length - 1, state.realmIndex || 0));
           state.ownedSkins = Array.from(
             new Set([...DEFAULT_OWNED_SKINS, ...(state.ownedSkins || []).map(normalizeSkinId)])
           );
@@ -599,9 +974,63 @@ export const useGameStore = create<GameState>()(
             state.equippedSkins[c.id] = cur ? normalizeSkinId(cur) : c.defaultSkinId;
           });
           if (!Array.isArray(state.ownedWeapons)) state.ownedWeapons = [];
+          if (!Array.isArray(state.ownedArtifacts)) state.ownedArtifacts = [];
           if (!Array.isArray(state.ownedPets)) state.ownedPets = [];
-          if (state.equippedWeaponId && !state.ownedWeapons.includes(state.equippedWeaponId)) {
-            state.equippedWeaponId = null;
+          if (!Array.isArray(state.ownedDomains)) {
+            state.ownedDomains = [];
+          } else {
+            state.ownedDomains = Array.from(
+              new Set(state.ownedDomains.map(normalizeDomainId).filter((id) => Boolean(getDomainById(id))))
+            );
+          }
+          if (state.equippedDomainId) {
+            const nd = normalizeDomainId(state.equippedDomainId);
+            state.equippedDomainId = state.ownedDomains.includes(nd) ? nd : null;
+          }
+          if (!Array.isArray(state.tribulationWrongQueue)) state.tribulationWrongQueue = [];
+          if (typeof state.pendingTribulations !== 'number') {
+            state.pendingTribulations = 0;
+          } else {
+            state.pendingTribulations = Math.min(1, Math.max(0, state.pendingTribulations));
+          }
+          if (typeof state.guestAnsweredCount !== 'number') state.guestAnsweredCount = 0;
+          if (typeof state.tribulationFailCount !== 'number') state.tribulationFailCount = 0;
+          if (state.tribulationCooldownUntil && Date.now() >= state.tribulationCooldownUntil) {
+            state.tribulationCooldownUntil = null;
+            state.tribulationFailCount = 0;
+          }
+
+          const normalizedWeapons: string[] = [];
+          const normalizedArtifacts = new Set<string>(
+            state.ownedArtifacts.map(normalizeTreasureId).filter((id) => Boolean(getArtifactById(id)))
+          );
+          for (const rawId of state.ownedWeapons) {
+            const nid = normalizeTreasureId(rawId);
+            if (getArtifactById(nid)) {
+              normalizedArtifacts.add(nid);
+            } else if (getSpiritWeaponById(nid) && !normalizedWeapons.includes(nid)) {
+              normalizedWeapons.push(nid);
+            }
+          }
+          state.ownedWeapons = normalizedWeapons;
+          state.ownedArtifacts = Array.from(normalizedArtifacts);
+
+          if (state.equippedWeaponId) {
+            const nid = normalizeTreasureId(state.equippedWeaponId);
+            if (getArtifactById(nid)) {
+              if (!state.equippedArtifactId && state.ownedArtifacts.includes(nid)) {
+                state.equippedArtifactId = nid;
+              }
+              state.equippedWeaponId = null;
+            } else if (state.ownedWeapons.includes(nid)) {
+              state.equippedWeaponId = nid;
+            } else {
+              state.equippedWeaponId = null;
+            }
+          }
+          if (state.equippedArtifactId) {
+            const aid = normalizeTreasureId(state.equippedArtifactId);
+            state.equippedArtifactId = state.ownedArtifacts.includes(aid) ? aid : null;
           }
           if (state.equippedPetId && !state.ownedPets.includes(state.equippedPetId)) {
             state.equippedPetId = null;
@@ -622,6 +1051,9 @@ export const useGameStore = create<GameState>()(
                 state.englishCampaign[b].checkpoints = state.englishCampaign[b].checkpoints || {};
               }
             });
+          }
+          if (!state.mathCampaign) {
+            state.mathCampaign = createDefaultMathCampaign();
           }
         }
       },

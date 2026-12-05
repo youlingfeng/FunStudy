@@ -19,12 +19,22 @@ interface ResultModalProps {
   summary: MatchSummary;
   onRematch: () => void;
   onHome: () => void;
+  onStartTribulation?: () => void;
 }
 
-export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, onHome }) => {
+export const ResultModal: React.FC<ResultModalProps> = ({
+  summary,
+  onRematch,
+  onHome,
+  onStartTribulation,
+}) => {
   const isP1Win = summary.winner === 'p1';
   const totalAns = summary.p1Correct + summary.p1Wrong;
   const accuracy = totalAns > 0 ? Math.round((summary.p1Correct / totalAns) * 100) : 0;
+  const tribInfo = summary.tribulationInfo;
+  const tribOnCooldown = Boolean(
+    tribInfo?.cooldownUntil && tribInfo.cooldownUntil > Date.now()
+  );
 
   const wrongReviews: WrongQuestionReview[] =
     summary.wrongReviewsThisMatch && summary.wrongReviewsThisMatch.length > 0
@@ -57,17 +67,21 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
               isP1Win ? 'text-amber-200' : 'text-rose-200'
             }`}
           >
-            {summary.campaignInfo
-              ? summary.campaignInfo.cleared
-                ? `第 ${summary.campaignInfo.unit} 关 · 完美通关！`
-                : `第 ${summary.campaignInfo.unit} 关 · 闯关失手`
-              : summary.mode === 'local_pvp'
-                ? isP1Win
-                  ? '1P 剑压群雄 · 胜！'
-                  : '2P 技高一筹 · 胜！'
-                : isP1Win
-                  ? '大获全胜 · 词剑破敌'
-                  : '惜败收剑 · 勤修再战'}
+            {tribInfo
+              ? tribInfo.passed
+                ? '应劫而升 · 破境飞升！'
+                : '应劫失败 · 天雷破体'
+              : summary.campaignInfo
+                ? summary.campaignInfo.cleared
+                  ? `第 ${summary.campaignInfo.unit} 关 · 斩魔通关！`
+                  : `第 ${summary.campaignInfo.unit} 关 · 闯关失手`
+                : summary.mode === 'local_pvp'
+                  ? isP1Win
+                    ? '1P 剑压群雄 · 胜！'
+                    : '2P 技高一筹 · 胜！'
+                  : isP1Win
+                    ? '大获全胜 · 词剑破敌'
+                    : '惜败收剑 · 勤修再战'}
           </h2>
           <p className="text-xs text-slate-300 mt-1">
             对手：{summary.opponentName}（{summary.opponentRealm}） · 共历 {summary.totalRounds} 回合
@@ -83,17 +97,30 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
             >
               <Sparkles className="w-4 h-4 shrink-0" />
               {summary.campaignInfo.cleared
-                ? summary.campaignInfo.nextUnitUnlocked
-                  ? `全关 ${summary.campaignInfo.totalWords} 词全部答对！已解锁【第 ${summary.campaignInfo.nextUnitUnlocked} 关】！`
-                  : `全卷终关 ${summary.campaignInfo.totalWords} 词全部答对，登峰造极！`
-                : `📍 已记录错题断点：下次进入将从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1}/${summary.campaignInfo.totalWords} 题「${summary.campaignInfo.failedWord}」继续闯关！`}
+                ? summary.campaignInfo.unlockedTribulation
+                  ? `通关成功！斩杀【${summary.campaignInfo.bossName ?? '山海邪魔'}】并解锁 1 次「应劫而升」破境资格！`
+                  : summary.campaignInfo.nextUnitUnlocked
+                    ? `通关成功！已解锁【第 ${summary.campaignInfo.nextUnitUnlocked} 关】！`
+                    : `全卷终关通关，登峰造极！`
+                : summary.campaignInfo.failedWord
+                  ? `📍 累计答错 4 题闯关失败！已记录断点至第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1}/${summary.campaignInfo.totalWords} 题「${summary.campaignInfo.failedWord}」，下次继续！`
+                  : `累计答错 4 题闯关失败，复盘错题后再次迎战【${summary.campaignInfo.bossName ?? '山海邪魔'}】！`}
+            </div>
+          )}
+
+          {tribInfo && !tribInfo.passed && (
+            <div className="mt-3 inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-rose-500/25 border border-rose-400/70 text-rose-100 font-extrabold text-xs sm:text-sm shadow-lg">
+              <XCircle className="w-4 h-4 shrink-0 text-rose-300" />
+              {tribOnCooldown
+                ? '应劫连续失败已达 3 次！天雷反噬，需静修 1 小时后方可再次应劫而升！'
+                : `应劫零容错失败（当前失败 ${tribInfo.failCountAfter} / 3 次，连败 3 次将冷却 1 小时）`}
             </div>
           )}
 
           {summary.brokeThroughTo && (
             <div className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 font-extrabold text-sm shadow-lg animate-bounce">
               <Sparkles className="w-4 h-4" />
-              渡劫成功！恭喜晋升至【{summary.brokeThroughTo}】！
+              应劫成功！恭喜境界晋升至【{summary.brokeThroughTo}】！
             </div>
           )}
         </div>
@@ -135,13 +162,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
             </div>
             <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3 text-center">
               <div className="text-xs text-slate-400 flex items-center justify-center gap-1">
-                <Award className="w-3.5 h-3.5 text-purple-400" /> 仙道收益
+                <Award className="w-3.5 h-3.5 text-amber-400" /> 胜场灵石
               </div>
-              <div className="text-sm font-bold text-white mt-1 flex items-center justify-center gap-2">
-                <span className="text-cyan-300">+{summary.expGained} 修为</span>
-                <span className="text-amber-300 flex items-center gap-0.5">
-                  <Coins className="w-3.5 h-3.5" />+{summary.stonesGained}
-                </span>
+              <div className="text-base font-extrabold text-amber-300 mt-0.5 flex items-center justify-center gap-1">
+                <Coins className="w-4 h-4" />
+                {summary.stonesGained > 0 ? `+${summary.stonesGained} 灵石` : '0 灵石'}
               </div>
             </div>
           </div>
@@ -227,26 +252,40 @@ export const ResultModal: React.FC<ResultModalProps> = ({ summary, onRematch, on
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
             <button
               onClick={onHome}
               className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-sm transition cursor-pointer"
             >
               返回仙殿
             </button>
-            <button
-              onClick={onRematch}
-              className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-              {summary.campaignInfo
-                ? summary.campaignInfo.cleared && summary.campaignInfo.nextUnitUnlocked
-                  ? `挑战第 ${summary.campaignInfo.nextUnitUnlocked} 关`
-                  : !summary.campaignInfo.cleared
-                    ? `从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1} 题继续闯关`
-                    : '重刷本关'
-                : '再战一局'}
-            </button>
+            {summary.campaignInfo?.cleared &&
+              summary.campaignInfo.unlockedTribulation &&
+              onStartTribulation && (
+                <button
+                  onClick={onStartTribulation}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 via-fuchsia-400 to-purple-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg transition cursor-pointer"
+                >
+                  <Zap className="w-4 h-4" /> 立即应劫而升
+                </button>
+              )}
+            {!(tribInfo && (tribInfo.passed || tribOnCooldown)) && (
+              <button
+                onClick={onRematch}
+                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {tribInfo
+                  ? `再次应劫而升（剩余 ${Math.max(0, 3 - tribInfo.failCountAfter)} 次）`
+                  : summary.campaignInfo
+                    ? summary.campaignInfo.cleared && summary.campaignInfo.nextUnitUnlocked
+                      ? `挑战第 ${summary.campaignInfo.nextUnitUnlocked} 关`
+                      : !summary.campaignInfo.cleared && summary.campaignInfo.failedWord
+                        ? `从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1} 题继续闯关`
+                        : '重闯本关'
+                    : '再战一局'}
+              </button>
+            )}
           </div>
         </div>
       </div>

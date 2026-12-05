@@ -4,7 +4,7 @@ import { getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
 import { ARENAS, getRealmByIndex } from '../data/realms';
 import { getSkinById } from '../data/skins';
-import { getWeaponById } from '../data/weapons';
+import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
 import { createPrimaryMathQuestionProvider, MATH_GRADES } from '../engines/mathQuestionEngine';
 import {
   createEnglishQuestionProvider,
@@ -13,7 +13,7 @@ import {
 import { soundEngine } from '../engines/soundEngine';
 import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { loadVocabBook } from '../engines/vocabLoader';
-import { useGameStore } from '../store/useGameStore';
+import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
   BattleQuestion,
@@ -37,6 +37,7 @@ interface LocalPvpArenaProps {
   questionCount: PvpQuestionCount;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
+  onGuestLimitReached?: () => void;
 }
 
 const P1_KEYS = ['a', 's', 'd', 'f'];
@@ -77,6 +78,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   questionCount,
   onExit,
   onFinish,
+  onGuestLimitReached,
 }) => {
   const {
     playerName,
@@ -85,6 +87,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
+    equippedArtifactId,
     equippedPetId,
     p2CharacterId,
     muted,
@@ -106,8 +109,10 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     () => getSkinById(equippedSkins[p2Char.id] ?? p2Char.defaultSkinId),
     [equippedSkins, p2Char]
   );
-  const p1Weapon = useMemo(() => getWeaponById(equippedWeaponId), [equippedWeaponId]);
-  const p2Weapon = useMemo(() => getWeaponById(equippedWeaponId), [equippedWeaponId]);
+  const p1Weapon = useMemo(() => getSpiritWeaponById(equippedWeaponId), [equippedWeaponId]);
+  const p2Weapon = useMemo(() => getSpiritWeaponById(equippedWeaponId), [equippedWeaponId]);
+  const p1Artifact = useMemo(() => getArtifactById(equippedArtifactId), [equippedArtifactId]);
+  const p2Artifact = useMemo(() => getArtifactById(equippedArtifactId), [equippedArtifactId]);
   const p1Pet = useMemo(() => getPetById(equippedPetId), [equippedPetId]);
   const p2Pet = useMemo(() => getPetById(equippedPetId), [equippedPetId]);
   const realm = useMemo(() => getRealmByIndex(realmIndex), [realmIndex]);
@@ -282,8 +287,8 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
           p1Wrong: s1.wrong,
           p1MaxCombo: s1.maxCombo,
           p1FastestMs: calcMin(s1.correctTimes),
-          expGained: 40,
-          stonesGained: 40,
+          expGained: 0,
+          stonesGained: winner === 'p1' ? 40 : 0,
           wrongWordsThisMatch: s1.wrongWords,
           wrongReviewsThisMatch: s1.wrongReviews,
           opponentName: p2Name,
@@ -486,6 +491,12 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       const nextDelay = isCorrect ? 260 : 420;
       const t = window.setTimeout(() => {
         if (endedRef.current) return;
+        const guestCount = useGameStore.getState().incrementGuestAnswered();
+        if (!useGameStore.getState().authUser && guestCount >= GUEST_FREE_QUESTION_LIMIT && onGuestLimitReached) {
+          endedRef.current = true;
+          onGuestLimitReached();
+          return;
+        }
         const nextQ = drawQuestionForSide(side);
         if (isP1) {
           setP1Q(nextQ);
@@ -707,6 +718,8 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
               skin={p1Skin}
               weapon={p1Weapon}
               showWeapon={Boolean(p1Weapon)}
+              artifact={p1Artifact}
+              showArtifact={Boolean(p1Artifact)}
               side="left"
               animState={p1Anim}
               sizeClass="h-40 sm:h-48 md:h-56"
@@ -724,6 +737,8 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
               skin={p2Skin}
               weapon={p2Weapon}
               showWeapon={Boolean(p2Weapon)}
+              artifact={p2Artifact}
+              showArtifact={Boolean(p2Artifact)}
               side="right"
               animState={p2Anim}
               sizeClass="h-40 sm:h-48 md:h-56"
