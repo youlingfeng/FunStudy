@@ -29,56 +29,6 @@ interface HeroAuraDisplayProps {
   domain?: DomainDef | null;
 }
 
-/** Sakura skin-exclusive VFX: drifting petals + flowing dawn glow, bound to this skin only. */
-const SAKURA_PETALS = [
-  { left: '6%', delay: '0s', dur: '5.2s', size: 9, drift: 22 },
-  { left: '18%', delay: '1.4s', dur: '6.1s', size: 7, drift: -18 },
-  { left: '30%', delay: '0.7s', dur: '5.8s', size: 10, drift: 16 },
-  { left: '42%', delay: '2.3s', dur: '6.6s', size: 6, drift: -24 },
-  { left: '55%', delay: '0.2s', dur: '5.5s', size: 8, drift: 20 },
-  { left: '67%', delay: '1.8s', dur: '6.3s', size: 7, drift: -14 },
-  { left: '79%', delay: '0.9s', dur: '5.9s', size: 9, drift: 26 },
-  { left: '91%', delay: '2.7s', dur: '6.8s', size: 6, drift: -20 },
-];
-
-const LOTUS_EMBERS = [
-  { left: '14%', delay: '0s', dur: '3.4s', drift: 28 },
-  { left: '32%', delay: '1.1s', dur: '4.2s', drift: -22 },
-  { left: '52%', delay: '0.5s', dur: '3.8s', drift: 34 },
-  { left: '70%', delay: '1.9s', dur: '4.6s', drift: -18 },
-  { left: '86%', delay: '0.8s', dur: '3.6s', drift: 24 },
-];
-
-const CRIMSON_EMBERS = [
-  { left: '22%', delay: '0s', dur: '4.8s', drift: 14, size: 5 },
-  { left: '48%', delay: '1.3s', dur: '5.4s', drift: -12, size: 6 },
-  { left: '74%', delay: '0.7s', dur: '4.2s', drift: 18, size: 4 },
-];
-
-const FROST_MOTES = [
-  { left: '12%', delay: '0s', dur: '6.2s', drift: 18, size: 5 },
-  { left: '30%', delay: '1.6s', dur: '5.8s', drift: -14, size: 4 },
-  { left: '49%', delay: '0.8s', dur: '6.6s', drift: 20, size: 6 },
-  { left: '66%', delay: '2.3s', dur: '5.4s', drift: -16, size: 5 },
-  { left: '84%', delay: '1.1s', dur: '6.9s', drift: 12, size: 4 },
-];
-
-const MOON_STARS = [
-  { left: '10%', top: '24%', delay: '0s', dur: '5.2s', drift: 12, size: 6 },
-  { left: '28%', top: '10%', delay: '1.4s', dur: '4.8s', drift: -16, size: 5 },
-  { left: '46%', top: '34%', delay: '0.7s', dur: '5.6s', drift: 18, size: 7 },
-  { left: '64%', top: '16%', delay: '2.1s', dur: '4.4s', drift: -14, size: 5 },
-  { left: '82%', top: '30%', delay: '1.0s', dur: '5.9s', drift: 16, size: 6 },
-];
-
-const PHOENIX_FEATHERS = [
-  { left: '16%', delay: '0s', dur: '4.2s', drift: 26, size: 8 },
-  { left: '34%', delay: '1.2s', dur: '4.8s', drift: -20, size: 6 },
-  { left: '52%', delay: '0.5s', dur: '3.9s', drift: 30, size: 9 },
-  { left: '70%', delay: '1.8s', dur: '4.5s', drift: -24, size: 7 },
-  { left: '86%', delay: '0.9s', dur: '4.1s', drift: 22, size: 6 },
-];
-
 export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   skin,
   weapon = null,
@@ -103,7 +53,6 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   const activeStyle = isBoss ? 'portrait' : (forceStyle ?? storeStyle ?? 'portrait');
 
   const primary = skin.palette.primary;
-  const secondary = skin.palette.secondary;
   const glow = skin.palette.glow;
 
   const heroAnimClass = isBoss ? `anim-${animState}-boss` : `anim-${animState}-${side}`;
@@ -210,6 +159,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
             <img
               src={skin.imageUrl}
               alt={skin.name}
+              decoding="async"
               style={{ filter: heroFilter }}
               className={`relative z-10 block ${sizeClass} w-auto object-contain select-none`}
             />
@@ -228,42 +178,6 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
                   background: `linear-gradient(to top, ${activeDomain.color}00 5%, ${activeDomain.secondaryColor}4d 38%, ${activeDomain.color}6b 62%, transparent 88%)`,
                 }}
               />
-            )}
-
-            {/* Skin-exclusive VFX ON THE COSTUME — masked to the portrait alpha so petals/glow flow across the fabric */}
-            {skin.skinVfx === 'sakura' && (
-              <div
-                className="absolute inset-0 z-[12] pointer-events-none overflow-hidden"
-                style={{
-                  WebkitMaskImage: `url(${skin.imageUrl})`,
-                  maskImage: `url(${skin.imageUrl})`,
-                  WebkitMaskSize: '100% 100%',
-                  maskSize: '100% 100%',
-                  WebkitMaskRepeat: 'no-repeat',
-                  maskRepeat: 'no-repeat',
-                }}
-              >
-                {[
-                  { left: '32%', top: '44%', delay: '0s', size: 7 },
-                  { left: '58%', top: '60%', delay: '1.2s', size: 6 },
-                  { left: '44%', top: '74%', delay: '2.1s', size: 8 },
-                  { left: '66%', top: '40%', delay: '3.1s', size: 6 },
-                ].map((p, idx) => (
-                  <span
-                    key={`surface-${idx}`}
-                    className="absolute anim-sakura-surface-petal"
-                    style={{
-                      left: p.left,
-                      top: p.top,
-                      width: `${p.size}px`,
-                      height: `${p.size * 0.72}px`,
-                      animationDelay: p.delay,
-                      background: idx % 2 === 0 ? secondary : primary,
-                      boxShadow: `0 0 9px ${primary}`,
-                    }}
-                  />
-                ))}
-              </div>
             )}
           </div>
 
@@ -308,6 +222,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
                 <img
                   src={weapon.imageUrl}
                   alt={weapon.name}
+                  decoding="async"
                   className="relative z-10 w-full h-auto max-h-20 sm:max-h-24 object-contain transition-transform duration-300"
                   style={{
                     filter: mountGlowFilter,
@@ -321,181 +236,6 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 绯樱流霞: drifting cherry petals in front of the hero */}
-      {skin.skinVfx === 'sakura' && (
-        <div className="absolute -inset-x-4 -top-6 bottom-0 z-30 overflow-visible pointer-events-none">
-          {SAKURA_PETALS.map((p, idx) => (
-            <span
-              key={`petal-${idx}`}
-              className="absolute top-0 anim-sakura-fall"
-              style={
-                {
-                  left: p.left,
-                  width: `${p.size}px`,
-                  height: `${p.size * 0.72}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: idx % 3 === 0 ? '#fff1f2' : idx % 3 === 1 ? secondary : primary,
-                  boxShadow: `0 0 8px ${primary}`,
-                  '--petal-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 业火金莲: pulsing golden lotus phantom at the hero's feet */}
-      {skin.skinVfx === 'lotus_flame' && (
-        <div className="absolute left-1/2 bottom-[3%] -translate-x-1/2 z-[13] w-[62%] h-[18%] pointer-events-none anim-lotus-breathe">
-          <div
-            className="absolute inset-0 rounded-[50%] blur-md opacity-70"
-            style={{ background: `radial-gradient(ellipse at 50% 55%, #fde04799 0%, ${primary}66 45%, transparent 72%)` }}
-          />
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <span
-              key={`lotus-${i}`}
-              className="absolute left-1/2 top-1/2 anim-lotus-petal"
-              style={{
-                width: '26%',
-                height: '58%',
-                marginLeft: '-13%',
-                marginTop: '-29%',
-                transformOrigin: '50% 100%',
-                transform: `rotate(${i * 45}deg)`,
-                animationDelay: `${i * 0.22}s`,
-                background: `linear-gradient(to top, ${primary}cc, ${secondary}88, transparent)`,
-                clipPath: 'ellipse(50% 100% at 50% 100%)',
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 业火金莲: rising embers in front of the hero */}
-      {skin.skinVfx === 'lotus_flame' && (
-        <div className="absolute -inset-x-4 -top-4 bottom-0 z-30 overflow-visible pointer-events-none">
-          {LOTUS_EMBERS.map((p, idx) => (
-            <span
-              key={`ember-${idx}`}
-              className="absolute bottom-0 anim-lotus-ember"
-              style={
-                {
-                  left: p.left,
-                  width: `${5 + (idx % 2) * 2}px`,
-                  height: `${7 + (idx % 3) * 2}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: idx % 2 === 0 ? '#fde047' : secondary,
-                  boxShadow: `0 0 9px ${primary}`,
-                  '--ember-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 红袖霓裳: crimson sparks */}
-      {skin.skinVfx === 'crimson_ember' && (
-        <div className="absolute -inset-x-4 -top-2 bottom-0 z-30 overflow-visible pointer-events-none">
-          {CRIMSON_EMBERS.map((p, idx) => (
-            <span
-              key={`crimson-${idx}`}
-              className="absolute bottom-0 anim-crimson-ember"
-              style={
-                {
-                  left: p.left,
-                  width: `${p.size}px`,
-                  height: `${p.size * 1.8}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: idx % 2 === 0 ? secondary : primary,
-                  boxShadow: `0 0 10px ${primary}`,
-                  '--crimson-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 冰魄瑶姬: falling frost crystals */}
-      {skin.skinVfx === 'frost_moon' && (
-        <div className="absolute -inset-x-4 -top-4 bottom-0 z-30 overflow-visible pointer-events-none">
-          {FROST_MOTES.map((p, idx) => (
-            <span
-              key={`frost-${idx}`}
-              className="absolute top-0 anim-frost-fall"
-              style={
-                {
-                  left: p.left,
-                  width: `${p.size}px`,
-                  height: `${p.size}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: idx % 2 === 0 ? '#ffffff' : secondary,
-                  boxShadow: `0 0 10px ${primary}`,
-                  clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)',
-                  '--frost-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 幽月灵狐: drifting star sparks */}
-      {skin.skinVfx === 'moon_fox' && (
-        <div className="absolute -inset-x-4 top-2 bottom-0 z-30 overflow-visible pointer-events-none">
-          {MOON_STARS.map((p, idx) => (
-            <span
-              key={`moon-${idx}`}
-              className="absolute anim-moon-spark"
-              style={
-                {
-                  left: p.left,
-                  top: p.top,
-                  width: `${p.size}px`,
-                  height: `${p.size}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: idx % 2 === 0 ? secondary : primary,
-                  clipPath: 'polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%)',
-                  boxShadow: `0 0 10px ${primary}`,
-                  '--moon-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Skin-exclusive VFX · 九天凤皇神衣: rising phoenix feathers */}
-      {skin.skinVfx === 'phoenix_flame' && (
-        <div className="absolute -inset-x-4 -top-2 bottom-0 z-30 overflow-visible pointer-events-none">
-          {PHOENIX_FEATHERS.map((p, idx) => (
-            <span
-              key={`phoenix-${idx}`}
-              className="absolute bottom-0 anim-phoenix-feather"
-              style={
-                {
-                  left: p.left,
-                  width: `${p.size}px`,
-                  height: `${p.size * 4}px`,
-                  animationDelay: p.delay,
-                  animationDuration: p.dur,
-                  background: `linear-gradient(to top, ${primary}, ${secondary}, transparent)`,
-                  clipPath: 'ellipse(42% 100% at 50% 100%)',
-                  boxShadow: `0 0 12px ${primary}`,
-                  '--phoenix-drift': `${p.drift}px`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
         </div>
       )}
 
@@ -514,12 +254,15 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
           className="absolute z-20 bottom-3 sm:bottom-4 -right-16 sm:-right-20 md:-right-24 pointer-events-none"
         >
           <div
-            className="absolute inset-0 rounded-full blur-lg opacity-60 animate-pulse"
-            style={{ backgroundColor: pet.vfxColor }}
+            className="absolute -inset-2 rounded-full opacity-55"
+            style={{
+              background: `radial-gradient(circle, ${pet.vfxColor}88 0%, transparent 70%)`,
+            }}
           />
           <img
             src={pet.imageUrl}
             alt={pet.name}
+            decoding="async"
             style={{
               filter:
                 pet.tier >= 4

@@ -1,4 +1,5 @@
 import type { ElementType, PetDef, SkinPalette, WeaponEffectType } from '../types/game';
+import { isBackdropActive, subscribeBackdropActivity } from '../utils/renderActivity';
 
 interface Particle {
   x: number;
@@ -74,7 +75,10 @@ export class ArenaVfxEngine {
   private ambientShape: 'petal' | 'leaf' | 'spark' = 'petal';
   private rafId = 0;
   private lastTime = 0;
+  private lastRenderMs = 0;
   private running = false;
+  private unsubActivity: (() => void) | null = null;
+  private pendingTimers = new Set<number>();
 
   // Tribulation Lightning Storm state (level 0 = off, 1..9 = scales from 炼气 to 渡劫!)
   private tribulationLevel = 0;
@@ -226,24 +230,76 @@ export class ArenaVfxEngine {
     });
   }
 
+  private schedule(fn: () => void, delayMs: number) {
+    const id = window.setTimeout(() => {
+      this.pendingTimers.delete(id);
+      if (!this.running) return;
+      fn();
+    }, delayMs);
+    this.pendingTimers.add(id);
+  }
+
+  private hasActiveCombatBurst(): boolean {
+    return (
+      this.projectiles.length > 0 ||
+      this.slashes.length > 0 ||
+      this.shockwaves.length > 0 ||
+      this.bolts.length > 0 ||
+      this.skyFlashAlpha > 0.01
+    );
+  }
+
   public start() {
     if (this.running) return;
     this.running = true;
-    this.lastTime = performance.now();
+
     const loop = (now: number) => {
-      if (!this.running) return;
-      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+      if (!this.running || !isBackdropActive()) {
+        this.rafId = 0;
+        return;
+      }
+      // 60 FPS during active combat bursts, 35 FPS when only ambient petals/sparks drift
+      const minFrameMs = this.hasActiveCombatBurst() ? 16 : 28;
+      if (this.lastRenderMs > 0 && now - this.lastRenderMs < minFrameMs) {
+        this.rafId = requestAnimationFrame(loop);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
       this.lastTime = now;
+      this.lastRenderMs = now;
       this.update(dt);
       this.render();
       this.rafId = requestAnimationFrame(loop);
     };
-    this.rafId = requestAnimationFrame(loop);
+
+    const syncActivity = () => {
+      if (!this.running) return;
+      if (isBackdropActive()) {
+        if (this.rafId === 0) {
+          this.lastTime = performance.now();
+          this.lastRenderMs = 0;
+          this.rafId = requestAnimationFrame(loop);
+        }
+      } else if (this.rafId !== 0) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+    };
+
+    this.unsubActivity = subscribeBackdropActivity(syncActivity);
+    syncActivity();
   }
 
   public stop() {
     this.running = false;
-    cancelAnimationFrame(this.rafId);
+    if (this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    this.unsubActivity?.();
+    this.unsubActivity = null;
+    this.pendingTimers.forEach((id) => window.clearTimeout(id));
+    this.pendingTimers.clear();
   }
 
   /**
@@ -278,7 +334,7 @@ export class ArenaVfxEngine {
     if (weaponEffect === 'star_rain') {
       // 仙品 太虚星河剑: 5 starlight spirit swords raining onto target
       for (let i = 0; i < 5; i++) {
-        setTimeout(() => {
+        this.schedule(() => {
           const rx = fromSide === 'left' ? w * (0.2 + i * 0.08) : w * (0.8 - i * 0.08);
           this.projectiles.push({
             x: rx,
@@ -425,7 +481,7 @@ export class ArenaVfxEngine {
           this.spawnLightning(tx - 40, 0, tx - 14, ty + 62, { ...palette, primary: '#fde047', secondary: '#ffffff' });
           this.spawnLightning(tx + 40, 0, tx + 14, ty + 62, { ...palette, primary: '#f59e0b', secondary: '#fef08a' });
           [0, 120, 240].forEach((delay, idx) => {
-            setTimeout(() => {
+            this.schedule(() => {
               this.shockwaves.push({
                 x: tx,
                 y: ty,
@@ -577,7 +633,7 @@ export class ArenaVfxEngine {
     if (palette.vfxType === 'thunder' || palette.vfxType === 'chaos') {
       const bolts = palette.vfxType === 'chaos' ? 6 : 4;
       for (let i = 0; i < bolts; i++) {
-        setTimeout(() => {
+        this.schedule(() => {
           this.spawnLightning(
             tx + (Math.random() - 0.5) * 160,
             0,
@@ -593,7 +649,7 @@ export class ArenaVfxEngine {
 
     if (palette.vfxType === 'flame' || palette.vfxType === 'nature') {
       for (let i = 0; i < 3; i++) {
-        setTimeout(() => {
+        this.schedule(() => {
           this.shockwaves.push({
             x: tx,
             y: ty,
@@ -611,7 +667,7 @@ export class ArenaVfxEngine {
 
     const swordCount = Math.round(14 * Math.min(1.5, tierScale));
     for (let i = 0; i < swordCount; i++) {
-      setTimeout(() => {
+      this.schedule(() => {
         const startX =
           fromSide === 'left'
             ? w * (0.12 + Math.random() * 0.45)
@@ -1040,8 +1096,6 @@ export class ArenaVfxEngine {
       ctx.rotate(pt.rotation);
       ctx.globalAlpha = pt.alpha * ratio;
       ctx.fillStyle = pt.color;
-      ctx.shadowColor = pt.color;
-      ctx.shadowBlur = 10;
 
       if (pt.shape === 'petal') {
         ctx.beginPath();

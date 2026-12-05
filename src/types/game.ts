@@ -172,25 +172,8 @@ export interface SkinDef {
   description: string;
   imageUrl: string;
   imageFilter?: string;
-  /** Skin-exclusive VFX layer, bound to this skin only (e.g. sakura petals + glow streams). */
-  skinVfx?: 'sakura' | 'lotus_flame' | 'crimson_ember' | 'frost_moon' | 'moon_fox' | 'phoenix_flame';
   price: number;
   palette: SkinPalette;
-}
-
-export interface WeaponSocketConfig {
-  /** Hand grip center X as percentage of hero image width (0..100) */
-  gripX: number;
-  /** Hand grip center Y as percentage of hero image height (0..100) */
-  gripY: number;
-  /** Weapon rotation angle in degrees (0 = blade pointing straight up, + = clockwise, - = counter-clockwise) */
-  angle: number;
-  /** Weapon height as percentage of hero image height (e.g. 68 = 68% of hero height) */
-  heightPct: number;
-  /** CSS clip-path ellipse covering the hero's clenched fingers so fingers naturally wrap OVER the sword grip! */
-  fistMask?: string;
-  /** Optional ordering */
-  behindBody?: boolean;
 }
 
 export interface HeroMountPose {

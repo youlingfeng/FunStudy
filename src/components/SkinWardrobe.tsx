@@ -376,7 +376,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                   {previewSkin.rarity} · {previewSkin.name}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-slate-950/80 border border-white/10 text-[11px] text-amber-200 font-semibold">
-                  前景/出招 Lv.{previewSkin.vfxTier}
+                  出招特效 Lv.{previewSkin.vfxTier}
                 </span>
               </div>
 
@@ -545,7 +545,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                           {skin.name}
                         </div>
                         <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                          纯外观 · 前景/出招 Lv.{skin.vfxTier}
+                          纯外观 · 出招特效 Lv.{skin.vfxTier}
                         </div>
                       </div>
                     </button>

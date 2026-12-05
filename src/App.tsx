@@ -14,6 +14,7 @@ import { WrongWordTomb } from './components/WrongWordTomb';
 import { getCharacterById } from './data/characters';
 import { useGameStore } from './store/useGameStore';
 import type { BattleMode, CampaignStageConfig, MatchSummary, VocabBookId } from './types/game';
+import { initRenderActivity, setBackdropOccluded } from './utils/renderActivity';
 
 type Screen = 'home' | 'battle' | 'local_pvp' | 'online_pk' | 'wardrobe' | 'wrong_words';
 
@@ -40,6 +41,17 @@ export const App: React.FC = () => {
   const [activeCampaignConfig, setActiveCampaignConfig] = useState<CampaignStageConfig | null>(null);
   const [urlInviteCode, setUrlInviteCode] = useState('');
   const [urlRoomCode, setUrlRoomCode] = useState('');
+
+  useEffect(() => {
+    initRenderActivity();
+  }, []);
+
+  useEffect(() => {
+    const hasOverlayModal =
+      showAuthModal || showLeaderboard || showCampaignModal || Boolean(matchSummary);
+    setBackdropOccluded(hasOverlayModal);
+    return () => setBackdropOccluded(false);
+  }, [showAuthModal, showLeaderboard, showCampaignModal, matchSummary]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

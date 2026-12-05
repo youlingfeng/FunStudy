@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { DomainVfxKind } from '../data/domains';
+import {
+  isBackdropActive,
+  prefersReducedMotion,
+  subscribeBackdropActivity,
+} from '../utils/renderActivity';
 
 interface DomainShaderCanvasProps {
   kind: DomainVfxKind;
@@ -840,6 +845,92 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
       new Uint8Array([0, 0, 0, 255])
     );
 
+    const posLoc = gl.getAttribLocation(program, 'a_pos');
+    const timeLoc = gl.getUniformLocation(program, 'u_time');
+    const resLoc = gl.getUniformLocation(program, 'u_res');
+    const texLoc = gl.getUniformLocation(program, 'u_tex');
+    const hasTexLoc = gl.getUniformLocation(program, 'u_hasTex');
+
+    gl.useProgram(program);
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+    if (texLoc) gl.uniform1i(texLoc, 0);
+    gl.clearColor(0, 0, 0, 0);
+
+    let rafId = 0;
+    let isVisibleInViewport = true;
+    let hasDrawnOnce = false;
+    let elapsedSec = 0;
+    let lastActiveMs = 0;
+    let lastDrawMs = 0;
+    // Cap ambient shader updates to ~40 FPS (saves ~70% GPU on 120/144Hz monitors)
+    const MIN_FRAME_MS = 25;
+
+    const drawFrame = (tSec: number) => {
+      if (disposed || gl.isContextLost()) return;
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(timeLoc, tSec);
+      gl.uniform2f(resLoc, canvas.width, canvas.height);
+      if (hasTexLoc) gl.uniform1f(hasTexLoc, texReady);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      hasDrawnOnce = true;
+    };
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      // Cap DPR to 1.25 for ambient WebGL backdrop (~49% fewer fragment pixels than 1.75)
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      const w = Math.max(2, Math.round(rect.width * dpr));
+      const h = Math.max(2, Math.round(rect.height * dpr));
+      const resized = canvas.width !== w || canvas.height !== h;
+      if (resized) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      if (resized && rafId === 0 && hasDrawnOnce) {
+        drawFrame(prefersReducedMotion() ? 3.2 : elapsedSec);
+      }
+    };
+
+    const shouldAnimate = () =>
+      !disposed && isVisibleInViewport && isBackdropActive() && !prefersReducedMotion();
+
+    const render = (now: number) => {
+      if (!shouldAnimate()) {
+        rafId = 0;
+        return;
+      }
+      if (lastDrawMs > 0 && now - lastDrawMs < MIN_FRAME_MS) {
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
+      const dtSec = lastActiveMs > 0 ? Math.min(0.1, (now - lastActiveMs) * 0.001) : 0;
+      lastActiveMs = now;
+      lastDrawMs = now;
+      elapsedSec += dtSec;
+      drawFrame(elapsedSec);
+      rafId = window.requestAnimationFrame(render);
+    };
+
+    const syncLoop = () => {
+      if (shouldAnimate()) {
+        if (rafId === 0) {
+          lastActiveMs = performance.now();
+          lastDrawMs = 0;
+          rafId = window.requestAnimationFrame(render);
+        }
+      } else {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (!hasDrawnOnce && isVisibleInViewport) {
+          drawFrame(prefersReducedMotion() ? 3.2 : elapsedSec);
+        }
+      }
+    };
+
     if (textureUrl) {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -850,62 +941,53 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
         texReady = 1.0;
+        if (rafId === 0) {
+          drawFrame(prefersReducedMotion() ? 3.2 : elapsedSec || 3.2);
+        }
       };
       img.src = textureUrl;
     }
-
-    const posLoc = gl.getAttribLocation(program, 'a_pos');
-    const timeLoc = gl.getUniformLocation(program, 'u_time');
-    const resLoc = gl.getUniformLocation(program, 'u_res');
-    const texLoc = gl.getUniformLocation(program, 'u_tex');
-    const hasTexLoc = gl.getUniformLocation(program, 'u_hasTex');
-
-    const syncSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-      const w = Math.max(2, Math.round(rect.width * dpr));
-      const h = Math.max(2, Math.round(rect.height * dpr));
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    };
 
     syncSize();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
     ro?.observe(canvas);
 
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isVisibleInViewport = entry.isIntersecting;
+              syncLoop();
+            },
+            { rootMargin: '80px' }
+          )
+        : null;
+    io?.observe(canvas);
+
+    const unsubActivity = subscribeBackdropActivity(syncLoop);
+
     const onContextLost = (e: Event) => {
       e.preventDefault();
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       setFallback(true);
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
 
-    gl.useProgram(program);
-    gl.enableVertexAttribArray(posLoc);
-    gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-    if (texLoc) gl.uniform1i(texLoc, 0);
-    gl.clearColor(0, 0, 0, 0);
-
-    let rafId = 0;
-    const startMs = performance.now();
-
-    const render = (now: number) => {
-      const elapsedSec = (now - startMs) * 0.001;
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform1f(timeLoc, elapsedSec);
-      gl.uniform2f(resLoc, canvas.width, canvas.height);
-      if (hasTexLoc) gl.uniform1f(hasTexLoc, texReady);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-      rafId = window.requestAnimationFrame(render);
-    };
-
-    rafId = window.requestAnimationFrame(render);
+    syncLoop();
 
     return () => {
       disposed = true;
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      unsubActivity();
+      io?.disconnect();
       ro?.disconnect();
       canvas.removeEventListener('webglcontextlost', onContextLost);
       if (texture) gl.deleteTexture(texture);

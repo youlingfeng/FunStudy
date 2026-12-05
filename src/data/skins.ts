@@ -15,37 +15,37 @@ export const RARITY_STYLE_MAP: Record<
     badge: 'bg-slate-600/30 text-slate-200 border-slate-400/40',
     border: 'border-slate-600/70',
     ringColor: '#94a3b8',
-    auraDesc: '清雅出招剑气 + 前景微粒',
+    auraDesc: '清雅基础出招剑气',
   },
   玄品: {
     badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50',
     border: 'border-emerald-400/60',
     ringColor: '#34d399',
-    auraDesc: '前景流光粒子 + 剑气拖尾增强',
+    auraDesc: '出招剑气拖尾增强',
   },
   地品: {
     badge: 'bg-sky-500/20 text-sky-300 border-sky-400/50',
     border: 'border-sky-400/60',
     ringColor: '#38bdf8',
-    auraDesc: '前景仙韵特效 + 战斗双重斩痕',
+    auraDesc: '战斗双重交叉斩痕',
   },
   天品: {
     badge: 'bg-purple-500/25 text-purple-200 border-purple-400/60',
     border: 'border-purple-400/70',
     ringColor: '#c084fc',
-    auraDesc: '前景晶芒飘落 + 命中气浪冲击波（纯视觉特效）',
+    auraDesc: '命中强力气浪冲击波（纯视觉特效）',
   },
   仙品: {
     badge: 'bg-amber-500/25 text-amber-200 border-amber-400/70',
     border: 'border-amber-400/80',
     ringColor: '#fbbf24',
-    auraDesc: '前景星辉粒子 + 三重破空斩痕（纯视觉特效）',
+    auraDesc: '三重破空斩痕特效（纯视觉特效）',
   },
   神品: {
     badge: 'bg-gradient-to-r from-rose-500/35 via-amber-400/35 to-fuchsia-500/35 text-amber-100 border-amber-300',
     border: 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.35)]',
     ringColor: '#fde047',
-    auraDesc: '专属神品前景特效 + 全屏星雷落斩（纯视觉特效）',
+    auraDesc: '全屏星雷落斩神品特效（纯视觉特效）',
   },
 };
 
@@ -57,7 +57,6 @@ interface SkinBlueprint {
   price: number;
   imageUrl: string;
   imageFilter?: string;
-  skinVfx?: 'sakura' | 'lotus_flame' | 'crimson_ember' | 'frost_moon' | 'moon_fox' | 'phoenix_flame';
   description: string;
   palette: SkinPalette;
 }
@@ -72,12 +71,12 @@ const TIER_ATK_BONUS: Record<1 | 2 | 3 | 4 | 5 | 6, number> = {
 };
 
 const TIER_VFX_DESC: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
-  1: '凡品仙裳：专属立绘前景微粒 + 基础出招剑气（背景由「境界领域」统一控制）',
-  2: '玄品仙裳：前景飘落流光特效 + 出招剑气拖尾升级（背景由「境界领域」统一控制）',
-  3: '地品仙裳：前景灵焰/莲影特效 + 战斗双道交叉斩痕（背景由「境界领域」统一控制）',
-  4: '天品仙裳：前景寒晶飘落特效 + 战斗强力气浪冲击波（背景由「境界领域」统一控制）',
-  5: '仙品仙裳：前景星辉浮游特效 + 战斗三重破空斩痕（背景由「境界领域」统一控制）',
-  6: '神品仙裳：前景凤羽/神纹特效 + 战斗九霄落雷全屏拖尾（背景由「境界领域」统一控制）',
+  1: '凡品仙裳：专属立绘造型 + 基础出招剑气（护体背景由「仙道领域」统一控制）',
+  2: '玄品仙裳：专属立绘造型 + 出招剑气拖尾升级（护体背景由「仙道领域」统一控制）',
+  3: '地品仙裳：专属立绘造型 + 战斗双道交叉斩痕（护体背景由「仙道领域」统一控制）',
+  4: '天品仙裳：专属立绘造型 + 战斗强力气浪冲击波（护体背景由「仙道领域」统一控制）',
+  5: '仙品仙裳：专属立绘造型 + 战斗三重破空斩痕（护体背景由「仙道领域」统一控制）',
+  6: '神品仙裳：专属立绘造型 + 战斗九霄落雷全屏拖尾（护体背景由「仙道领域」统一控制）',
 };
 
 function makeHeroSkins(characterId: string, prefix: string, list: SkinBlueprint[]): SkinDef[] {
@@ -92,7 +91,6 @@ function makeHeroSkins(characterId: string, prefix: string, list: SkinBlueprint[
     description: b.description,
     imageUrl: b.imageUrl,
     imageFilter: b.imageFilter,
-    skinVfx: b.skinVfx,
     price: b.price,
     palette: b.palette,
   }));
@@ -172,7 +170,6 @@ export const SKINS: SkinDef[] = [
       vfxTier: 1,
       price: 0,
       imageUrl: '/assets/hero_su_t1.png',
-      skinVfx: 'crimson_ember',
       description: '焚天阁炽焰锦衣，金凤绣纹映照漫天剑火（支持手持神兵实时替换）。',
       palette: { primary: '#fb7185', secondary: '#fbbf24', glow: 'rgba(251,113,133,0.82)', trail: '#f43f5e', vfxType: 'flame' },
     },
@@ -183,8 +180,7 @@ export const SKINS: SkinDef[] = [
       vfxTier: 2,
       price: 100,
       imageUrl: '/assets/hero_su_t2.png',
-      skinVfx: 'sakura',
-      description: '绯红落樱织锦战裙，樱瓣纷飞、霞光缭绕（本命剑已绘入立绘 · 自带剑光）。',
+      description: '绯红落樱织锦战裙，霞光流韵灵动飘逸（本命剑已绘入立绘 · 自带剑光）。',
       palette: { primary: '#f472b6', secondary: '#fbcfe8', glow: 'rgba(244,114,182,0.85)', trail: '#ec4899', vfxType: 'flame' },
     },
     {
@@ -194,8 +190,7 @@ export const SKINS: SkinDef[] = [
       vfxTier: 3,
       price: 180,
       imageUrl: '/assets/hero_su_t3.png',
-      skinVfx: 'lotus_flame',
-      description: '熔岩金纹战袍，脚下金莲明灭、周身莲火飘荡（本命剑已绘入立绘 · 自带剑光）。',
+      description: '熔岩金纹战袍，赤焰金莲映照修罗剑气（本命剑已绘入立绘 · 自带剑光）。',
       palette: { primary: '#fb923c', secondary: '#fef08a', glow: 'rgba(251,146,60,0.9)', trail: '#ea580c', vfxType: 'flame' },
     },
     {
@@ -205,8 +200,7 @@ export const SKINS: SkinDef[] = [
       vfxTier: 4,
       price: 280,
       imageUrl: '/assets/hero_su_t4.png',
-      skinVfx: 'frost_moon',
-      description: '寒月冰蚕丝织就的雪域仙裳，挥剑间霜华漫天凝结（本命剑已绘入立绘 · 自带剑光）。',
+      description: '寒月冰蚕丝织就的雪域仙裳，挥剑间霜华凝空（本命剑已绘入立绘 · 自带剑光）。',
       palette: { primary: '#67e8f9', secondary: '#ffffff', glow: 'rgba(103,232,249,0.92)', trail: '#06b6d4', vfxType: 'ice' },
     },
     {
@@ -216,8 +210,7 @@ export const SKINS: SkinDef[] = [
       vfxTier: 5,
       price: 420,
       imageUrl: '/assets/hero_su_t5.png',
-      skinVfx: 'moon_fox',
-      description: '青丘月华幻化的紫晶仙袍，背后星月法阵耀目生辉（本命剑已绘入立绘 · 自带剑光）。',
+      description: '青丘月华幻化的紫晶仙袍，星月流光耀目生辉（本命剑已绘入立绘 · 自带剑光）。',
       palette: { primary: '#d8b4fe', secondary: '#f9a8d4', glow: 'rgba(216,180,254,0.92)', trail: '#a855f7', vfxType: 'thunder' },
     },
     {
@@ -227,7 +220,6 @@ export const SKINS: SkinDef[] = [
       vfxTier: 6,
       price: 680,
       imageUrl: '/assets/hero_su_t6.png',
-      skinVfx: 'phoenix_flame',
       description: '浴火重生的真凤神装，双环神辉映照九天焚尽八荒（本命剑已绘入立绘 · 自带剑光）。',
       palette: { primary: '#f59e0b', secondary: '#fef08a', glow: 'rgba(245,158,11,0.96)', trail: '#ef4444', vfxType: 'chaos' },
     },

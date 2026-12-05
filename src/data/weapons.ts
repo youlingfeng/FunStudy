@@ -1,4 +1,4 @@
-import type { HeroMountPose, WeaponDef, WeaponSocketConfig } from '../types/game';
+import type { HeroMountPose, WeaponDef } from '../types/game';
 
 /**
  * 5 Hand-Held Mythological Spirit Swords (手持神兵)
@@ -216,35 +216,6 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
 
 /** Combined catalog for backwards compatibility */
 export const WEAPONS: WeaponDef[] = [...SPIRIT_WEAPONS, ...MYTHIC_ARTIFACTS];
-
-/**
- * Exact pixel-calibrated Hand Weapon Socket Anchors for unarmed hero sprites.
- * Keyed by hero imageUrl so all skins sharing an unarmed base automatically inherit exact grip coordinates!
- */
-export const HERO_WEAPON_SOCKETS: Record<string, WeaponSocketConfig> = {
-  // ===== 林清风 (青云灵剑宗) =====
-  // 只有「青衫踏雪」是空手立绘；其余 5 套本命剑已画进图里（t2 起带剑光），不能挂握点，否则双剑叠加。
-  '/assets/hero_lin_t1.png': {
-    gripX: 37.2,
-    gripY: 52.0,
-    angle: 96,
-    heightPct: 66,
-    fistMask: 'ellipse(4.6% 3.0% at 37.2% 52.2%)',
-  },
-  // ===== 苏红袖 (焚天红莲阁) =====
-  // 只有「红袖霓裳」是空手立绘；t2~t6 的本命剑已画进图里（带剑光），同样不能挂握点。
-  '/assets/hero_su_t1.png': {
-    gripX: 21.8,
-    gripY: 43.8,
-    angle: 118,
-    heightPct: 66,
-    fistMask: 'ellipse(4.3% 2.7% at 21.8% 44.0%)',
-  },
-};
-
-export function getHeroWeaponSocket(imageUrl: string): WeaponSocketConfig | null {
-  return HERO_WEAPON_SOCKETS[imageUrl] ?? null;
-}
 
 /**
  * Visually calibrated two-foot stance bindings for all 36 hero skins.
