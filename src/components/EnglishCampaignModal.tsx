@@ -10,6 +10,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { getEnglishCampaignBoss } from '../data/bosses';
 import { VOCAB_BOOKS } from '../data/vocab';
 import { soundEngine } from '../engines/soundEngine';
@@ -36,7 +37,13 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
   onStartStage,
   onClose,
 }) => {
-  const { englishCampaign, setSelectedBook, resetCampaignCheckpoint } = useGameStore();
+  const { englishCampaign, setSelectedBook, resetCampaignCheckpoint } = useGameStore(
+    useShallow((s) => ({
+      englishCampaign: s.englishCampaign,
+      setSelectedBook: s.setSelectedBook,
+      resetCampaignCheckpoint: s.resetCampaignCheckpoint,
+    }))
+  );
   const [activeBook, setActiveBook] = useState<CoreBookId>(initialBook);
   const [manifest, setManifest] = useState<VocabManifest | null>(null);
 
@@ -65,7 +72,7 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
     setSelectedBook(bookId);
   };
 
-  const launchUnit = (unit: number, startIndex: number) => {
+  const launchUnit = (unit: number, startIndex: number, retryWrongWords?: import('../types/game').VocabWord[]) => {
     soundEngine.playSlash(false);
     setSelectedBook(activeBook);
     onStartStage({
@@ -73,6 +80,7 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
       unit,
       startIndex,
       maxUnits,
+      retryWrongWords: retryWrongWords && retryWrongWords.length > 0 ? retryWrongWords : undefined,
     });
   };
 
@@ -204,13 +212,21 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                 </button>
               )}
               <button
-                onClick={() => launchUnit(currentStage, currentCheckpoint?.resumeIndex ?? 0)}
+                onClick={() =>
+                  launchUnit(
+                    currentStage,
+                    currentCheckpoint?.retryWrongWords?.length ? 0 : (currentCheckpoint?.resumeIndex ?? 0),
+                    currentCheckpoint?.retryWrongWords
+                  )
+                }
                 className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
-                {currentCheckpoint
-                  ? `从第 ${currentCheckpoint.resumeIndex + 1} 题继续闯关`
-                  : `开启第 ${currentStage} 关`}
+                {currentCheckpoint?.retryWrongWords?.length
+                  ? `清剿错题通关（剩 ${currentCheckpoint.retryWrongWords.length} 题）`
+                  : currentCheckpoint
+                    ? `从第 ${currentCheckpoint.resumeIndex + 1} 题继续闯关`
+                    : `开启第 ${currentStage} 关`}
               </button>
             </div>
           </div>
@@ -238,7 +254,13 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                   <button
                     key={unitNum}
                     disabled={!isUnlocked}
-                    onClick={() => launchUnit(unitNum, cp?.resumeIndex ?? 0)}
+                    onClick={() =>
+                      launchUnit(
+                        unitNum,
+                        cp?.retryWrongWords?.length ? 0 : (cp?.resumeIndex ?? 0),
+                        cp?.retryWrongWords
+                      )
+                    }
                     className={`relative rounded-xl p-3 border text-left transition flex flex-col justify-between gap-1.5 ${
                       !isUnlocked
                         ? 'bg-slate-950/60 border-slate-800/80 text-slate-500 opacity-60 cursor-not-allowed'

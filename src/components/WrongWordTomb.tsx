@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, BookOpen, Flame, Swords, Trash2, Volume2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
 
@@ -9,7 +10,12 @@ interface WrongWordTombProps {
 }
 
 export const WrongWordTomb: React.FC<WrongWordTombProps> = ({ onBack, onStartDemonTrial }) => {
-  const { wrongWords, removeWrongWord } = useGameStore();
+  const { wrongWords, removeWrongWord } = useGameStore(
+    useShallow((s) => ({
+      wrongWords: s.wrongWords,
+      removeWrongWord: s.removeWrongWord,
+    }))
+  );
   const list = Object.values(wrongWords).sort((a, b) => b.lastWrongAt - a.lastWrongAt);
 
   return (

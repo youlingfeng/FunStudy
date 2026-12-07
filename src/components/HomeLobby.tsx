@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   BookOpen,
   Calculator,
@@ -40,22 +41,136 @@ import { loadVocabManifest } from '../engines/vocabLoader';
 import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
 import type { BattleMode, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { HeroCardVfxOverlay } from './HeroCardVfxOverlay';
 import { RealmConduitBar } from './RealmConduitBar';
+import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
 
 interface HomeLobbyProps {
   onStartBattle: (mode: BattleMode) => void;
   onOpenOnlinePk: () => void;
   onOpenWardrobe: () => void;
   onOpenWrongWords: () => void;
+  onOpenCodex: () => void;
   onOpenAuth: () => void;
   onOpenLeaderboard: () => void;
 }
+
+function formatCooldown(ms: number): string {
+  const totalSec = Math.ceil(ms / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+interface TribulationBreakthroughBarProps {
+  isMaxRealm: boolean;
+  realm: ReturnType<typeof getRealmByIndex>;
+  nextRealm: ReturnType<typeof getRealmByIndex>;
+  canAttempt: boolean;
+  tribulationFailCount: number;
+  tribulationCooldownUntil: number | null;
+  pendingWrongCount: number;
+  onStartTribulation: () => void;
+}
+
+const TribulationBreakthroughBar: React.FC<TribulationBreakthroughBarProps> = React.memo(
+  ({
+    isMaxRealm,
+    realm,
+    nextRealm,
+    canAttempt,
+    tribulationFailCount,
+    tribulationCooldownUntil,
+    pendingWrongCount,
+    onStartTribulation,
+  }) => {
+    const [nowTs, setNowTs] = useState(() => Date.now());
+
+    useEffect(() => {
+      if (!tribulationCooldownUntil || tribulationCooldownUntil <= Date.now()) return;
+      setNowTs(Date.now());
+      const id = window.setInterval(() => setNowTs(Date.now()), 1000);
+      return () => window.clearInterval(id);
+    }, [tribulationCooldownUntil]);
+
+    const cooldownMs = tribulationCooldownUntil ? Math.max(0, tribulationCooldownUntil - nowTs) : 0;
+    const isCooldownActive = cooldownMs > 0;
+    const effectiveFailCount = isCooldownActive
+      ? 3
+      : tribulationCooldownUntil && nowTs >= tribulationCooldownUntil
+        ? 0
+        : tribulationFailCount;
+    const readyTribulation = canAttempt && !isCooldownActive;
+
+    return (
+      <div
+        className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
+          readyTribulation
+            ? 'bg-gradient-to-r from-purple-900/75 via-fuchsia-900/55 to-amber-900/55 border-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
+            : isCooldownActive
+              ? 'bg-gradient-to-r from-rose-950/75 via-slate-900/90 to-slate-900/90 border-rose-500/50'
+              : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {isCooldownActive ? (
+            <Clock className="w-5 h-5 shrink-0 text-rose-400 animate-pulse" />
+          ) : readyTribulation ? (
+            <Crown className="w-5 h-5 shrink-0 text-amber-300 animate-bounce" />
+          ) : (
+            <Lock className="w-5 h-5 shrink-0 text-slate-400" />
+          )}
+          <div className="min-w-0">
+            <div className="font-serif-sc font-bold text-xs sm:text-sm text-white">
+              {isMaxRealm
+                ? '应劫而升 · 已臻无极天尊圆满之境'
+                : isCooldownActive
+                  ? `应劫而升 · 天雷反噬静修冷却中（剩余 ${formatCooldown(cooldownMs)}）`
+                  : readyTribulation
+                    ? `应劫而升已开启！（胜出晋升【${nextRealm.fullName}】· 渡劫后需再通关解锁）`
+                    : `应劫而升 · 需先在「单人问道闯关」通过 1 个单元解锁`}
+            </div>
+            <div className="text-[11px] text-slate-300/90 mt-0.5">
+              {isCooldownActive
+                ? '连续 3 次应劫失败需静修 1 小时，冷却结束后自动恢复 3 次应劫机会'
+                : `规则：至少 ${Math.max(20, realm.tribulationQuestionCount)} 题（优先收录 ${pendingWrongCount} 道闯关错题）· 错 1 题即失败 · 剩余机会 ${Math.max(0, 3 - effectiveFailCount)}/3`}
+            </div>
+          </div>
+        </div>
+        <button
+          disabled={!readyTribulation}
+          onClick={() => {
+            if (!readyTribulation) return;
+            soundEngine.playThunder(realm.majorIndex + 1);
+            onStartTribulation();
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shadow-lg shrink-0 ${
+            readyTribulation
+              ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110 cursor-pointer'
+              : isCooldownActive
+                ? 'bg-rose-950/90 border border-rose-500/50 text-rose-300 cursor-not-allowed'
+                : 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          {isMaxRealm
+            ? '已圆满'
+            : isCooldownActive
+              ? `⏳ 冷却 ${formatCooldown(cooldownMs)}`
+              : readyTribulation
+                ? '⚡ 立即应劫而升'
+                : '🔒 通关单元解锁'}
+        </button>
+      </div>
+    );
+  }
+);
 
 export const HomeLobby: React.FC<HomeLobbyProps> = ({
   onStartBattle,
   onOpenOnlinePk,
   onOpenWardrobe,
   onOpenWrongWords,
+  onOpenCodex,
   onOpenAuth,
   onOpenLeaderboard,
 }) => {
@@ -110,7 +225,60 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     devSeedWrongWords,
     devResetProgress,
     devResetGuestLimit,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      playerName: s.playerName,
+      setPlayerName: s.setPlayerName,
+      realmIndex: s.realmIndex,
+      spiritStones: s.spiritStones,
+      totalWins: s.totalWins,
+      totalMatches: s.totalMatches,
+      bestCombo: s.bestCombo,
+      selectedSubject: s.selectedSubject,
+      setSelectedSubject: s.setSelectedSubject,
+      selectedBook: s.selectedBook,
+      setSelectedBook: s.setSelectedBook,
+      selectedMathGrade: s.selectedMathGrade,
+      setSelectedMathGrade: s.setSelectedMathGrade,
+      selectedUnit: s.selectedUnit,
+      setSelectedUnit: s.setSelectedUnit,
+      questionPreference: s.questionPreference,
+      setQuestionPreference: s.setQuestionPreference,
+      selectedArena: s.selectedArena,
+      setSelectedArena: s.setSelectedArena,
+      equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
+      equippedWeaponId: s.equippedWeaponId,
+      equippedArtifactId: s.equippedArtifactId,
+      equippedPetId: s.equippedPetId,
+      equippedDomainId: s.equippedDomainId,
+      p2CharacterId: s.p2CharacterId,
+      setP2Character: s.setP2Character,
+      pvpQuestionCount: s.pvpQuestionCount,
+      setPvpQuestionCount: s.setPvpQuestionCount,
+      wrongWords: s.wrongWords,
+      englishCampaign: s.englishCampaign,
+      mathCampaign: s.mathCampaign,
+      pendingTribulations: s.pendingTribulations,
+      tribulationFailCount: s.tribulationFailCount,
+      tribulationCooldownUntil: s.tribulationCooldownUntil,
+      tribulationWrongQueue: s.tribulationWrongQueue,
+      guestAnsweredCount: s.guestAnsweredCount,
+      authUser: s.authUser,
+      muted: s.muted,
+      toggleMute: s.toggleMute,
+      canAttemptTribulation: s.canAttemptTribulation,
+      addDevTestStones: s.addDevTestStones,
+      devSetRealmIndex: s.devSetRealmIndex,
+      devUnlockAllStages: s.devUnlockAllStages,
+      devSetMathStage: s.devSetMathStage,
+      devGrantTribulationChances: s.devGrantTribulationChances,
+      devClearTribulationCooldown: s.devClearTribulationCooldown,
+      devSeedWrongWords: s.devSeedWrongWords,
+      devResetProgress: s.devResetProgress,
+      devResetGuestLimit: s.devResetGuestLimit,
+    }))
+  );
 
   const isLocalDev =
     import.meta.env.DEV &&
@@ -122,17 +290,19 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(playerName);
   const [manifest, setManifest] = useState<VocabManifest | null>(null);
-  const [nowTs, setNowTs] = useState(() => Date.now());
+  const [, setCooldownTick] = useState(0);
 
   useEffect(() => {
     loadVocabManifest().then((m) => setManifest(m));
   }, []);
 
-  // Live 1s ticker when 应劫而升 is in 1-hour cooldown
+  // Single one-shot timeout at exact cooldown expiry (no 1-second full-lobby re-renders!)
   useEffect(() => {
-    if (!tribulationCooldownUntil || tribulationCooldownUntil <= Date.now()) return;
-    const id = window.setInterval(() => setNowTs(Date.now()), 1000);
-    return () => window.clearInterval(id);
+    if (!tribulationCooldownUntil) return;
+    const remain = tribulationCooldownUntil - Date.now();
+    if (remain <= 0) return;
+    const id = window.setTimeout(() => setCooldownTick((n) => n + 1), remain + 50);
+    return () => window.clearTimeout(id);
   }, [tribulationCooldownUntil]);
 
   const realm = getRealmByIndex(realmIndex);
@@ -144,16 +314,19 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   const artifact = getArtifactById(equippedArtifactId);
   const pet = getPetById(equippedPetId);
   const activeDomain = getDomainById(equippedDomainId);
+
+  const heroShowcase = useHeroCardShowcase({
+    weapon,
+    artifact,
+    pet,
+    autoSchedule: true,
+    triggerOnChange: true,
+  });
   const activeArena = ARENAS.find((a) => a.id === selectedArena) ?? ARENAS[0];
   const wrongCount = Object.keys(wrongWords).length;
-  const cooldownMs = tribulationCooldownUntil ? Math.max(0, tribulationCooldownUntil - nowTs) : 0;
-  const isCooldownActive = cooldownMs > 0;
-  const effectiveFailCount = isCooldownActive
-    ? 3
-    : tribulationCooldownUntil && nowTs >= tribulationCooldownUntil
-      ? 0
-      : tribulationFailCount;
-  const readyTribulation = canAttemptTribulation() && !isCooldownActive;
+  const isCooldownActive = Boolean(tribulationCooldownUntil && tribulationCooldownUntil > Date.now());
+  const canAttemptNow = canAttemptTribulation();
+  const readyTribulation = canAttemptNow && !isCooldownActive;
   const totalClearedEnglish =
     (englishCampaign?.primary?.clearedUnits?.length ?? 0) +
     (englishCampaign?.middle?.clearedUnits?.length ?? 0) +
@@ -172,13 +345,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
 
   const guestRemaining = Math.max(0, GUEST_FREE_QUESTION_LIMIT - (guestAnsweredCount ?? 0));
   const isGuestLockedNow = !authUser && guestRemaining <= 0;
-
-  const formatCooldown = (ms: number) => {
-    const totalSec = Math.ceil(ms / 1000);
-    const min = Math.floor(totalSec / 60);
-    const sec = totalSec % 60;
-    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-  };
 
   const saveName = () => {
     setPlayerName(nameDraft);
@@ -212,7 +378,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       </div>
 
       {/* ===== TOP NAVIGATION BAR ===== */}
-      <header className="relative z-20 px-4 md:px-8 pt-4 pb-3 border-b border-white/10 bg-slate-950/60 backdrop-blur-md">
+      <header className="relative z-20 px-4 md:px-8 pt-4 pb-3 bg-slate-950/90 border-b border-white/10">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-500 to-purple-600 flex items-center justify-center shadow-[0_0_24px_rgba(56,189,248,0.45)]">
@@ -269,6 +435,16 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 : isGuestLockedNow
                   ? '🔒 注册后继续玩'
                   : `登录 / 注册（试玩剩 ${guestRemaining} 题）`}
+            </button>
+
+            <button
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenCodex();
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/45 text-cyan-200 text-xs sm:text-sm font-bold transition cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-cyan-300" /> 仙门宝典
             </button>
 
             <button
@@ -338,7 +514,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       {/* ===== LOCAL-ONLY DEV TESTING CONSOLE (localhost / DEV only, stripped from prod) ===== */}
       {isLocalDev && showDevPanel && (
         <div className="relative z-20 px-4 md:px-8 pt-3">
-          <div className="max-w-7xl mx-auto rounded-2xl border border-emerald-400/45 bg-slate-950/92 backdrop-blur-md p-3.5 shadow-[0_0_28px_rgba(16,185,129,0.2)] space-y-2.5">
+          <div className="max-w-7xl mx-auto rounded-2xl border border-emerald-400/45 bg-slate-950/95 p-3.5 shadow-[0_0_28px_rgba(16,185,129,0.2)] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-500/20">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
                 <Wrench className="w-4 h-4" />
@@ -498,7 +674,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* LEFT COLUMN (5 cols) */}
         <section className="lg:col-span-5 flex flex-col gap-4">
-          <div className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-slate-700/70 p-4 shadow-xl">
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 shadow-xl">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 {editingName ? (
@@ -605,7 +781,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </div>
           </div>
 
-          <div className="relative flex-1 min-h-[380px] rounded-2xl border border-slate-700/70 bg-slate-950/70 backdrop-blur-sm overflow-hidden flex flex-col items-center justify-between pt-11 pb-4 px-5 shadow-2xl">
+          <div className="relative flex-1 min-h-[380px] rounded-2xl border border-slate-700/70 bg-slate-950/88 overflow-hidden flex flex-col items-center justify-between pt-11 pb-4 px-5 shadow-2xl">
             <div
               className="absolute inset-0 transition-all duration-500"
               style={{
@@ -639,8 +815,20 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 sizeClass="h-60 sm:h-68 md:h-72"
                 pet={pet}
                 showPet={Boolean(pet)}
+                artifactPulseKey={heroShowcase.artifactPulseKey}
+                petOrbitKey={heroShowcase.petOrbitKey}
+                mountFlyInKey={heroShowcase.mountFlyInKey}
+                onArtifactClick={() => heroShowcase.triggerArtifact(true)}
+                onPetClick={() => heroShowcase.triggerPet(true)}
+                onMountClick={() => heroShowcase.triggerMount(true)}
               />
             </div>
+
+            {/* Full-card WebGL VFX overlay (0 FPS while idle; wakes only during artifact phantom / pet orbit / mount swoop!) */}
+            <HeroCardVfxOverlay
+              event={heroShowcase.vfxEvent}
+              className="absolute inset-0 w-full h-full z-[24]"
+            />
 
             <div className="relative z-20 w-full rounded-xl bg-slate-950/80 border border-white/10 px-3.5 py-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -710,7 +898,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
         {/* RIGHT COLUMN (7 cols) */}
         <section className="lg:col-span-7 flex flex-col gap-4">
           {/* 1. Subject & Scroll Selector (English + Primary Math) */}
-          <div className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-slate-700/70 p-4 space-y-3">
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
@@ -889,7 +1077,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           </div>
 
           {/* 2. Arena Selector */}
-          <div className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-slate-700/70 p-4">
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4">
             <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2 mb-2.5">
               <Sparkles className="w-5 h-5 text-amber-400" /> 第二步 · 选择演武秘境
             </h2>
@@ -926,7 +1114,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           </div>
 
           {/* 3. Battle Launchers (AI + Online Room PK + Local 2P) */}
-          <div className="rounded-2xl bg-slate-950/75 backdrop-blur-md border border-slate-700/70 p-4 flex-1 flex flex-col justify-between gap-3">
+          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 flex-1 flex flex-col justify-between gap-3">
             <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
               <Flame className="w-5 h-5 text-rose-400" /> 第三步 · 拔剑论道
             </h2>
@@ -1055,65 +1243,17 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               </div>
             </div>
 
-            {/* 应劫而升 (Tribulation Breakthrough Bar) */}
-            <div
-              className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
-                readyTribulation
-                  ? 'bg-gradient-to-r from-purple-900/75 via-fuchsia-900/55 to-amber-900/55 border-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
-                  : isCooldownActive
-                    ? 'bg-gradient-to-r from-rose-950/75 via-slate-900/90 to-slate-900/90 border-rose-500/50'
-                    : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                {isCooldownActive ? (
-                  <Clock className="w-5 h-5 shrink-0 text-rose-400 animate-pulse" />
-                ) : readyTribulation ? (
-                  <Crown className="w-5 h-5 shrink-0 text-amber-300 animate-bounce" />
-                ) : (
-                  <Lock className="w-5 h-5 shrink-0 text-slate-400" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-serif-sc font-bold text-xs sm:text-sm text-white">
-                    {isMaxRealm
-                      ? '应劫而升 · 已臻无极天尊圆满之境'
-                      : isCooldownActive
-                        ? `应劫而升 · 天雷反噬静修冷却中（剩余 ${formatCooldown(cooldownMs)}）`
-                        : readyTribulation
-                          ? `应劫而升已开启！（胜出晋升【${nextRealm.fullName}】· 渡劫后需再通关解锁）`
-                          : `应劫而升 · 需先在「单人问道闯关」通过 1 个单元解锁`}
-                  </div>
-                  <div className="text-[11px] text-slate-300/90 mt-0.5">
-                    {isCooldownActive
-                      ? '连续 3 次应劫失败需静修 1 小时，冷却结束后自动恢复 3 次应劫机会'
-                      : `规则：至少 ${Math.max(20, realm.tribulationQuestionCount)} 题（优先收录 ${pendingWrongCount} 道闯关错题）· 错 1 题即失败 · 剩余机会 ${Math.max(0, 3 - effectiveFailCount)}/3`}
-                  </div>
-                </div>
-              </div>
-              <button
-                disabled={!readyTribulation}
-                onClick={() => {
-                  if (!readyTribulation) return;
-                  soundEngine.playThunder(realm.majorIndex + 1);
-                  onStartBattle('tribulation');
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shadow-lg shrink-0 ${
-                  readyTribulation
-                    ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110 cursor-pointer'
-                    : isCooldownActive
-                      ? 'bg-rose-950/90 border border-rose-500/50 text-rose-300 cursor-not-allowed'
-                      : 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                {isMaxRealm
-                  ? '已圆满'
-                  : isCooldownActive
-                    ? `⏳ 冷却 ${formatCooldown(cooldownMs)}`
-                    : readyTribulation
-                      ? '⚡ 立即应劫而升'
-                      : '🔒 通关单元解锁'}
-              </button>
-            </div>
+            {/* 应劫而升 (Tribulation Breakthrough Bar — isolated cooldown ticker) */}
+            <TribulationBreakthroughBar
+              isMaxRealm={isMaxRealm}
+              realm={realm}
+              nextRealm={nextRealm}
+              canAttempt={canAttemptNow}
+              tribulationFailCount={tribulationFailCount}
+              tribulationCooldownUntil={tribulationCooldownUntil}
+              pendingWrongCount={pendingWrongCount}
+              onStartTribulation={() => onStartBattle('tribulation')}
+            />
           </div>
         </section>
       </main>

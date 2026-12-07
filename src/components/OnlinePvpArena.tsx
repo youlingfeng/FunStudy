@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { io, type Socket } from 'socket.io-client';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Copy,
   Flame,
   Loader2,
   LogOut,
   Radio,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Users,
@@ -20,6 +23,7 @@ import { ARENAS, getRealmByIndex } from '../data/realms';
 import { getSkinById } from '../data/skins';
 import { getArtifactById, getSpiritWeaponById, getWeaponById } from '../data/weapons';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { RoundTimerDisplay } from './RoundTimerDisplay';
 import { soundEngine } from '../engines/soundEngine';
 import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { useGameStore } from '../store/useGameStore';
@@ -28,10 +32,30 @@ import type {
   FighterAnimState,
   FloatingTextItem,
   MatchSummary,
+  MathGradeId,
+  SubjectId,
   VocabBookId,
   VocabWord,
   WrongQuestionReview,
 } from '../types/game';
+
+type CoreBookId = Exclude<VocabBookId, 'wrong_words'>;
+type UnitScope = 'cumulative' | 'single' | 'all';
+type OnlineQuestionCount = 10 | 15 | 20 | 30;
+
+const ONLINE_QUESTION_COUNTS: OnlineQuestionCount[] = [10, 15, 20, 30];
+
+const BOOK_UNIT_META: Record<CoreBookId, { label: string; short: string; units: number }> = {
+  primary: { label: '小学英语', short: '小学', units: 14 },
+  middle: { label: '初中英语', short: '初中', units: 39 },
+  high: { label: '高中英语', short: '高中', units: 74 },
+};
+
+const MATH_GRADE_META: Record<MathGradeId, { label: string; desc: string }> = {
+  math_low: { label: '数学低段', desc: '1-2年级' },
+  math_mid: { label: '数学中段', desc: '3-4年级' },
+  math_high: { label: '数学高段', desc: '5-6年级' },
+};
 
 interface OnlineRoomPlayer {
   socketId: string;
@@ -51,7 +75,13 @@ interface OnlineRoomPlayer {
 
 interface SerializedRoom {
   roomCode: string;
-  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  subjectId?: SubjectId;
+  bookId: CoreBookId;
+  mathGradeId?: MathGradeId;
+  unitScope?: UnitScope;
+  maxUnit?: number;
+  questionCount?: number;
+  ruleLabel?: string;
   arenaId: ArenaId;
   status: 'waiting' | 'playing' | 'ended';
   roundNum: number;
@@ -98,10 +128,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const {
     playerName,
     realmIndex,
-    selectedSubject,
     selectedBook,
     selectedMathGrade,
     selectedArena,
+    englishCampaign,
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
@@ -111,7 +141,99 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     toggleMute,
     recordWrongWord,
     applyMatchRewards,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      playerName: s.playerName,
+      realmIndex: s.realmIndex,
+      selectedBook: s.selectedBook,
+      selectedMathGrade: s.selectedMathGrade,
+      selectedArena: s.selectedArena,
+      englishCampaign: s.englishCampaign,
+      equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
+      equippedWeaponId: s.equippedWeaponId,
+      equippedArtifactId: s.equippedArtifactId,
+      equippedPetId: s.equippedPetId,
+      muted: s.muted,
+      toggleMute: s.toggleMute,
+      recordWrongWord: s.recordWrongWord,
+      applyMatchRewards: s.applyMatchRewards,
+    }))
+  );
+
+  // Sequential progressive Online PK Rule Selector: 1. Subject -> 2. Level -> 3. Unit (English) -> 4. Question Count
+  const [ruleSubject, setRuleSubject] = useState<SubjectId | null>(null);
+  const [ruleBook, setRuleBook] = useState<CoreBookId | null>(null);
+  const [ruleMathGrade, setRuleMathGrade] = useState<MathGradeId | null>(null);
+  const [ruleUnitScope, setRuleUnitScope] = useState<UnitScope | null>(null);
+  const [ruleMaxUnit, setRuleMaxUnit] = useState<number>(() => {
+    const maxU = BOOK_UNIT_META[selectedBook]?.units ?? 14;
+    const unlocked = englishCampaign[selectedBook]?.unlockedUnit ?? 1;
+    return Math.max(1, Math.min(maxU, unlocked));
+  });
+  const [ruleQuestionCount, setRuleQuestionCount] = useState<OnlineQuestionCount | null>(null);
+  const [queuedRuleLabel, setQueuedRuleLabel] = useState<string>('');
+
+  const handleSelectRuleSubject = (subj: SubjectId) => {
+    setRuleSubject(subj);
+    setRuleBook(null);
+    setRuleMathGrade(null);
+    setRuleUnitScope(null);
+    setRuleQuestionCount(null);
+    soundEngine.playClick();
+  };
+
+  const handleSelectRuleBook = (nextBook: CoreBookId) => {
+    setRuleBook(nextBook);
+    const maxU = BOOK_UNIT_META[nextBook].units;
+    const unlocked = englishCampaign[nextBook]?.unlockedUnit ?? 1;
+    setRuleMaxUnit(Math.max(1, Math.min(maxU, unlocked)));
+    setRuleUnitScope(null);
+    setRuleQuestionCount(null);
+    soundEngine.playClick();
+  };
+
+  const handleSelectRuleMathGrade = (gId: MathGradeId) => {
+    setRuleMathGrade(gId);
+    setRuleQuestionCount(null);
+    soundEngine.playClick();
+  };
+
+  const handleChangeRuleUnit = (nextUnit: number) => {
+    const maxU = BOOK_UNIT_META[ruleBook ?? selectedBook].units;
+    setRuleMaxUnit(Math.max(1, Math.min(maxU, nextUnit)));
+    if (!ruleUnitScope || ruleUnitScope === 'all') {
+      setRuleUnitScope('cumulative');
+    }
+    soundEngine.playClick();
+  };
+
+  const maxUnitsForRuleBook = BOOK_UNIT_META[ruleBook ?? selectedBook].units;
+
+  const isLevelSelected =
+    ruleSubject === 'english' ? ruleBook !== null : ruleSubject === 'math' ? ruleMathGrade !== null : false;
+  const isUnitSelected = ruleSubject === 'math' ? isLevelSelected : isLevelSelected && ruleUnitScope !== null;
+  const isRuleComplete = Boolean(ruleSubject && isLevelSelected && isUnitSelected && ruleQuestionCount !== null);
+
+  const currentRulePreview = useMemo(() => {
+    if (!ruleSubject) return '请先按顺序选择：学科 → 级别 → 单元 → 题量';
+    if (ruleSubject === 'math') {
+      if (!ruleMathGrade) return '小学数学 · 请选择年级段';
+      if (!ruleQuestionCount) return `${MATH_GRADE_META[ruleMathGrade].label} · 请选择题量`;
+      return `${MATH_GRADE_META[ruleMathGrade].label} · ${ruleQuestionCount}题 · ${ruleQuestionCount * 20}血`;
+    }
+    if (!ruleBook) return '英语词汇 · 请选择学段级别';
+    const bookName = BOOK_UNIT_META[ruleBook].label;
+    if (!ruleUnitScope) return `${bookName} · 请选择单元范围`;
+    let scopeText = '全卷随机';
+    if (ruleUnitScope === 'single') {
+      scopeText = `仅第${ruleMaxUnit}单元`;
+    } else if (ruleUnitScope === 'cumulative' && ruleMaxUnit < maxUnitsForRuleBook) {
+      scopeText = ruleMaxUnit === 1 ? '第1单元' : `1~${ruleMaxUnit}单元`;
+    }
+    if (!ruleQuestionCount) return `${bookName} · ${scopeText} · 请选择题量`;
+    return `${bookName} · ${scopeText} · ${ruleQuestionCount}题 · ${ruleQuestionCount * 20}血`;
+  }, [maxUnitsForRuleBook, ruleBook, ruleMathGrade, ruleMaxUnit, ruleQuestionCount, ruleSubject, ruleUnitScope]);
 
   const socketRef = useRef<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -122,7 +244,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const [joinInput, setJoinInput] = useState(
     initialRoomCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
   );
-  const [joinInputUnlocked, setJoinInputUnlocked] = useState(false);
+  const joinComposingRef = useRef(false);
   const [mySeat, setMySeat] = useState<'p1' | 'p2'>('p1');
   const [room, setRoom] = useState<SerializedRoom | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -132,7 +254,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const [roundNum, setRoundNum] = useState(1);
   const [question, setQuestion] = useState<OnlineQuestionPayload | null>(null);
   const [phase, setPhase] = useState<'answering' | 'resolving' | 'ended'>('answering');
-  const [timeLeftMs, setTimeLeftMs] = useState(10000);
+  const [roundDurationMs, setRoundDurationMs] = useState(10000);
   const [myPickedIdx, setMyPickedIdx] = useState<number | null>(null);
   const [oppLocked, setOppLocked] = useState(false);
   const [correctIndex, setCorrectIndex] = useState<number | null>(null);
@@ -232,7 +354,11 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     socket.on('room:ready', ({ room: nextRoom }: { room: SerializedRoom }) => {
       setRoom(nextRoom);
       setLobbyState('playing');
-      setBannerText('双方道友就位，准备交锋！');
+      setBannerText(
+        nextRoom.ruleLabel
+          ? `双方就位 · 本场 ${nextRoom.ruleLabel}，准备拔剑！`
+          : '双方道友就位，准备交锋！'
+      );
       soundEngine.playSlash(true);
     });
 
@@ -243,7 +369,11 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
         setMySeat(seat);
         setRoom(nextRoom);
         setLobbyState('playing');
-        setBannerText('天梯匹配成功，即刻开战！');
+        setBannerText(
+          nextRoom.ruleLabel
+            ? `匹配成功！本场 ${nextRoom.ruleLabel}，准备拔剑！`
+            : '天梯匹配成功，即刻开战！'
+        );
         soundEngine.playSlash(true);
       }
     );
@@ -269,9 +399,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
         setOppLocked(false);
         setCorrectIndex(null);
         setRevealWord(null);
-        setTimeLeftMs(durationMs);
+        setRoundDurationMs(durationMs || 10000);
         roundStartRef.current = Date.now();
-        setBannerText('在线真人同题抢攻 · 速答先手！');
+        setBannerText('在线真人同题抢攻 · 答对即刻出招！');
         if (q.speakText && q.mode === 'en_to_zh') {
           soundEngine.speakWord(q.speakText);
         }
@@ -295,8 +425,8 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
       }: {
         correctIndex: number;
         sourceWord: VocabWord;
-        p1Answer: { isCorrect: boolean };
-        p2Answer: { isCorrect: boolean };
+        p1Answer: { isCorrect: boolean; interrupted?: boolean };
+        p2Answer: { isCorrect: boolean; interrupted?: boolean };
         actions: OnlineStrikeAction[];
         bannerText: string;
         room: SerializedRoom;
@@ -308,7 +438,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
 
         const seat = mySeatRef.current;
         const myAns = seat === 'p1' ? p1Answer : p2Answer;
-        if (!myAns.isCorrect) {
+        if (!myAns.isCorrect && !myAns.interrupted) {
           const curQ = questionRef.current;
           const picked = myPickedIdxRef.current;
           const isTimeout = picked === null;
@@ -522,26 +652,19 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     };
   }, [arena, lobbyState]);
 
-  // Local smooth countdown display
-  useEffect(() => {
-    if (lobbyState !== 'playing' || phase !== 'answering' || !question) return;
-    const timer = window.setInterval(() => {
-      const elapsed = Date.now() - roundStartRef.current;
-      setTimeLeftMs(Math.max(0, 10000 - elapsed));
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [lobbyState, phase, question]);
-
   const handleCreateRoom = () => {
     const socket = socketRef.current;
-    if (!socket || !connected) return;
+    if (!socket || !connected || !isRuleComplete) return;
     setErrorMsg(null);
     socket.emit(
       'room:create',
       {
-        subjectId: selectedSubject,
-        bookId: selectedBook,
-        mathGradeId: selectedMathGrade,
+        subjectId: ruleSubject!,
+        bookId: ruleBook ?? selectedBook,
+        mathGradeId: ruleMathGrade ?? selectedMathGrade,
+        unitScope: ruleUnitScope ?? 'cumulative',
+        maxUnit: ruleMaxUnit,
+        questionCount: ruleQuestionCount ?? 10,
         arenaId: selectedArena,
         player: myPlayerPayload(),
       },
@@ -561,7 +684,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
 
   const handleJoinRoom = (overrideCode?: string) => {
     const socket = socketRef.current;
-    const code = (overrideCode ?? joinInput).trim().toUpperCase();
+    const code = (overrideCode ?? joinInput)
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 6);
     if (!socket || !connected || !code) return;
     setErrorMsg(null);
     socket.emit(
@@ -583,20 +709,24 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
 
   const handleQuickMatch = () => {
     const socket = socketRef.current;
-    if (!socket || !connected) return;
+    if (!socket || !connected || !isRuleComplete) return;
     setErrorMsg(null);
     soundEngine.playClick();
     socket.emit(
       'match:queue',
       {
-        subjectId: selectedSubject,
-        bookId: selectedBook,
-        mathGradeId: selectedMathGrade,
+        subjectId: ruleSubject!,
+        bookId: ruleBook ?? selectedBook,
+        mathGradeId: ruleMathGrade ?? selectedMathGrade,
+        unitScope: ruleUnitScope ?? 'cumulative',
+        maxUnit: ruleMaxUnit,
+        questionCount: ruleQuestionCount ?? 10,
         arenaId: selectedArena,
         player: myPlayerPayload(),
       },
-      (res: { ok: boolean; matched?: boolean }) => {
+      (res: { ok: boolean; matched?: boolean; ruleLabel?: string }) => {
         if (res?.ok && !res.matched) {
+          setQueuedRuleLabel(res.ruleLabel || currentRulePreview);
           setLobbyState('queuing');
         }
       }
@@ -698,6 +828,14 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> 等待好友进入演武场...
               </div>
+              {room?.ruleLabel && (
+                <div className="flex items-center justify-center">
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/40 text-cyan-200 text-xs font-bold">
+                    <BookOpen className="w-3.5 h-3.5 text-cyan-300" />
+                    本房规则：{room.ruleLabel} · 双方 {room.p1?.maxHp ?? (ruleQuestionCount ?? 10) * 20} 血
+                  </span>
+                </div>
+              )}
               <div className="text-sm text-slate-300">将下方 6 位房间暗号或直达链接发给好友：</div>
               <div className="font-mono text-5xl font-black tracking-[0.3em] text-amber-300 py-2">
                 {roomCode}
@@ -724,10 +862,16 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             <div className="rounded-3xl bg-slate-900/90 border border-cyan-400/50 p-10 text-center space-y-4 shadow-2xl">
               <Loader2 className="w-12 h-12 text-cyan-400 animate-spin mx-auto" />
               <h2 className="font-serif-sc text-2xl font-bold text-white">
-                正在九霄仙界寻找同道对手...
+                正在九霄仙界寻找同级道友...
               </h2>
-              <p className="text-xs text-slate-400">
-                可再开一个浏览器标签页点击「随机匹配」或创建房间号即时测试双人联机
+              <div className="flex items-center justify-center">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-950/90 border border-purple-400/40 text-purple-200 text-xs font-bold">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-purple-300" />
+                  匹配范围：{queuedRuleLabel || currentRulePreview}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+                仅匹配同学科同级别道友，并自动取双方所选单元的交集出题（绝不超纲）；等待超 5 秒后将兼容不同题量并取较小题量开战。
               </p>
               <button
                 onClick={handleCancelWait}
@@ -739,7 +883,244 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
           )}
 
           {lobbyState === 'menu' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <>
+              {/* Sequential Online PK Rule Selector: 1. Subject -> 2. Level -> 3. Unit -> 4. Question Count */}
+              <section className="rounded-2xl bg-slate-900/90 border border-slate-700/80 p-4 md:p-5 space-y-3.5 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300 shrink-0">
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="font-serif-sc text-base md:text-lg font-bold text-white leading-tight">
+                        演武题目级别与题量设定
+                      </h2>
+                      <p className="text-[11px] text-slate-400">
+                        请按步骤设定开房/匹配规则 · 好友赴约输入邀请码可直接加入无需设置
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${
+                      isRuleComplete
+                        ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {currentRulePreview}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  {/* Step 1: Subject */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:w-24 shrink-0">
+                      <span
+                        className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center ${
+                          ruleSubject
+                            ? 'bg-cyan-400 text-slate-950'
+                            : 'bg-cyan-500/20 border border-cyan-400/60 text-cyan-200'
+                        }`}
+                      >
+                        1
+                      </span>
+                      <span className="text-xs font-bold text-slate-200">选择学科</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 flex-1">
+                      {(['english', 'math'] as SubjectId[]).map((subj) => (
+                        <button
+                          key={subj}
+                          type="button"
+                          onClick={() => handleSelectRuleSubject(subj)}
+                          className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer whitespace-nowrap ${
+                            ruleSubject === subj
+                              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 shadow-sm shadow-cyan-500/20'
+                              : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                          }`}
+                        >
+                          {subj === 'english' ? '英语词汇' : '小学数学'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Step 2: Level (shown after Subject is selected) */}
+                  {ruleSubject && (
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 pt-2.5 border-t border-slate-800/70">
+                      <div className="flex items-center gap-2 sm:w-24 shrink-0">
+                        <span
+                          className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center ${
+                            isLevelSelected
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-500/20 border border-amber-400/60 text-amber-200'
+                          }`}
+                        >
+                          2
+                        </span>
+                        <span className="text-xs font-bold text-slate-200">选择级别</span>
+                      </div>
+                      {ruleSubject === 'english' ? (
+                        <div className="grid grid-cols-3 gap-2 flex-1">
+                          {(['primary', 'middle', 'high'] as CoreBookId[]).map((bId) => (
+                            <button
+                              key={bId}
+                              type="button"
+                              onClick={() => handleSelectRuleBook(bId)}
+                              className={`py-2 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer whitespace-nowrap ${
+                                ruleBook === bId
+                                  ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm shadow-amber-500/20'
+                                  : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                              }`}
+                            >
+                              {BOOK_UNIT_META[bId].short}英语
+                              <span className="text-[11px] opacity-75 ml-1">
+                                ({BOOK_UNIT_META[bId].units}单元)
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-2 flex-1">
+                          {(['math_low', 'math_mid', 'math_high'] as MathGradeId[]).map((gId) => (
+                            <button
+                              key={gId}
+                              type="button"
+                              onClick={() => handleSelectRuleMathGrade(gId)}
+                              className={`py-2 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer whitespace-nowrap ${
+                                ruleMathGrade === gId
+                                  ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm shadow-amber-500/20'
+                                  : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                              }`}
+                            >
+                              {MATH_GRADE_META[gId].label}
+                              <span className="hidden sm:inline text-[11px] opacity-75 ml-1">
+                                ({MATH_GRADE_META[gId].desc})
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Step 3: Unit Scope (English only, shown after Level is selected) */}
+                  {ruleSubject === 'english' && isLevelSelected && (
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 pt-2.5 border-t border-slate-800/70">
+                      <div className="flex items-center gap-2 sm:w-24 shrink-0">
+                        <span
+                          className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center ${
+                            isUnitSelected
+                              ? 'bg-purple-400 text-slate-950'
+                              : 'bg-purple-500/20 border border-purple-400/60 text-purple-200'
+                          }`}
+                        >
+                          3
+                        </span>
+                        <span className="text-xs font-bold text-slate-200">选择单元</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 flex-1">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            aria-label="上一单元"
+                            disabled={ruleMaxUnit <= 1}
+                            onClick={() => handleChangeRuleUnit(ruleMaxUnit - 1)}
+                            className="w-8 h-9 rounded-xl bg-slate-950 border border-slate-700 hover:border-purple-400 disabled:opacity-35 text-slate-200 font-bold text-sm cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <select
+                            aria-label="选择单元等级"
+                            value={ruleMaxUnit}
+                            onChange={(e) => handleChangeRuleUnit(Number(e.target.value))}
+                            className="h-9 px-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-purple-400 text-amber-200 text-xs sm:text-sm font-bold outline-none cursor-pointer"
+                          >
+                            {Array.from({ length: maxUnitsForRuleBook }, (_, i) => i + 1).map((u) => (
+                              <option key={u} value={u} className="bg-slate-900 text-slate-100">
+                                第 {u} 单元
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            aria-label="下一单元"
+                            disabled={ruleMaxUnit >= maxUnitsForRuleBook}
+                            onClick={() => handleChangeRuleUnit(ruleMaxUnit + 1)}
+                            className="w-8 h-9 rounded-xl bg-slate-950 border border-slate-700 hover:border-purple-400 disabled:opacity-35 text-slate-200 font-bold text-sm cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 flex-1 min-w-[240px]">
+                          {(
+                            [
+                              { id: 'cumulative', label: `1~${ruleMaxUnit} 单元随机` },
+                              { id: 'single', label: `仅第 ${ruleMaxUnit} 单元` },
+                              { id: 'all', label: '全卷随机' },
+                            ] as Array<{ id: UnitScope; label: string }>
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setRuleUnitScope(opt.id);
+                                soundEngine.playClick();
+                              }}
+                              className={`py-2 px-2 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
+                                ruleUnitScope === opt.id
+                                  ? 'bg-purple-500/25 border-purple-400 text-purple-200 shadow-sm shadow-purple-500/20'
+                                  : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 4 (or Step 3 for Math): Question Count (shown after Unit/Level is selected) */}
+                  {isUnitSelected && (
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 pt-2.5 border-t border-slate-800/70">
+                      <div className="flex items-center gap-2 sm:w-24 shrink-0">
+                        <span
+                          className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center ${
+                            ruleQuestionCount !== null
+                              ? 'bg-emerald-400 text-slate-950'
+                              : 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200'
+                          }`}
+                        >
+                          {ruleSubject === 'english' ? 4 : 3}
+                        </span>
+                        <span className="text-xs font-bold text-slate-200">选择题量</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+                        {ONLINE_QUESTION_COUNTS.map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => {
+                              setRuleQuestionCount(cnt);
+                              soundEngine.playClick();
+                            }}
+                            className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer whitespace-nowrap ${
+                              ruleQuestionCount === cnt
+                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm shadow-emerald-500/20'
+                                : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
+                            }`}
+                          >
+                            {cnt} 题 · {cnt * 20} 血
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Create Room */}
               <div className="rounded-2xl bg-slate-900/90 border border-amber-400/40 p-6 flex flex-col justify-between gap-4">
                 <div>
@@ -748,15 +1129,15 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                   </div>
                   <h2 className="font-serif-sc text-xl font-bold text-white">创建好友房间</h2>
                   <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                    生成 6 位专属房间邀请码与直达链接，发给好友即可立刻在同一演武场实时 PK！
+                    按上方题库与题量生成 6 位专属房间码，好友输入即可按相同规则实时 PK！
                   </p>
                 </div>
                 <button
-                  disabled={!connected}
+                  disabled={!connected || !isRuleComplete}
                   onClick={handleCreateRoom}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer"
                 >
-                  生成房间邀请码
+                  {isRuleComplete ? '按当前规则开房' : '请先完成上方规则设定'}
                 </button>
               </div>
 
@@ -773,6 +1154,8 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                   <div className="relative mt-3">
                     <input
                       type="text"
+                      inputMode="text"
+                      enterKeyHint="go"
                       name="arena_room_pin_entry"
                       autoComplete="off"
                       aria-autocomplete="none"
@@ -782,15 +1165,37 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                       data-lpignore="true"
                       data-1p-ignore="true"
                       data-form-type="other"
-                      readOnly={!joinInputUnlocked}
-                      onFocus={() => setJoinInputUnlocked(true)}
-                      onPointerDown={() => setJoinInputUnlocked(true)}
                       value={joinInput}
-                      onChange={(e) =>
-                        setJoinInput(
-                          e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
-                        )
-                      }
+                      onCompositionStart={() => {
+                        joinComposingRef.current = true;
+                      }}
+                      onCompositionEnd={(e) => {
+                        joinComposingRef.current = false;
+                        const cleaned = e.currentTarget.value
+                          .replace(/[^a-zA-Z0-9]/g, '')
+                          .toUpperCase()
+                          .slice(0, 6);
+                        setJoinInput(cleaned);
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const nativeComposing = Boolean((e.nativeEvent as InputEvent)?.isComposing);
+                        if (joinComposingRef.current || nativeComposing) {
+                          // Never rewrite value mid-IME composition on mobile keyboards (prevents double-letter bugs)
+                          setJoinInput(raw);
+                          return;
+                        }
+                        // Keep typed case intact during input (CSS `uppercase` displays uppercase) to prevent Android IME duplication
+                        const sanitized = raw.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
+                        setJoinInput(sanitized);
+                      }}
+                      onBlur={(e) => {
+                        const cleaned = e.currentTarget.value
+                          .replace(/[^a-zA-Z0-9]/g, '')
+                          .toUpperCase()
+                          .slice(0, 6);
+                        setJoinInput(cleaned);
+                      }}
                       onKeyDown={(e) => e.key === 'Enter' && handleJoinRoom()}
                       placeholder="输入 6 位房间码"
                       maxLength={6}
@@ -801,7 +1206,6 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                         type="button"
                         onClick={() => {
                           setJoinInput('');
-                          setJoinInputUnlocked(true);
                         }}
                         title="清空房间码"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs flex items-center justify-center cursor-pointer"
@@ -828,18 +1232,19 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                   </div>
                   <h2 className="font-serif-sc text-xl font-bold text-white">天梯随机匹配</h2>
                   <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-                    一键匹配当前在线的道友，真人实时同题拼手速，胜者赢取丰厚修为与灵石！
+                    仅匹配同级在线道友，自动取双方单元交集出题，真人实时同题拼手速赢灵石！
                   </p>
                 </div>
                 <button
-                  disabled={!connected}
+                  disabled={!connected || !isRuleComplete}
                   onClick={handleQuickMatch}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 hover:brightness-110 disabled:opacity-40 text-white font-extrabold text-sm shadow-lg cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-extrabold text-sm shadow-lg cursor-pointer"
                 >
-                  开始在线匹配
+                  {isRuleComplete ? '开始同级匹配' : '请先完成上方规则设定'}
                 </button>
               </div>
             </div>
+            </>
           )}
         </main>
       </div>
@@ -862,7 +1267,6 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
 
   const myHpPct = Math.max(0, Math.min(100, (me.hp / me.maxHp) * 100));
   const oppHpPct = Math.max(0, Math.min(100, (opp.hp / opp.maxHp) * 100));
-  const timerRatio = timeLeftMs / 10000;
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden">
@@ -924,7 +1328,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
               <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-cyan-400/50 text-xs font-bold text-cyan-200">
-                房 {room.roomCode} · R{roundNum}
+                房 {room.roomCode} · R{roundNum}/{room.questionCount ?? 10}
               </div>
               <button
                 onClick={() => {
@@ -936,15 +1340,17 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="text-2xl font-mono font-black text-cyan-200">
-              {(timeLeftMs / 1000).toFixed(1)}s
-            </div>
-            <div className="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden mt-0.5">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-400 to-amber-300 transition-all duration-75"
-                style={{ width: `${timerRatio * 100}%` }}
-              />
-            </div>
+            {room.ruleLabel && (
+              <div className="mb-1 px-2.5 py-0.5 rounded-md bg-slate-900/80 border border-slate-700/80 text-[10px] font-bold text-amber-200/90 whitespace-nowrap">
+                {room.ruleLabel}
+              </div>
+            )}
+            <RoundTimerDisplay
+              active={lobbyState === 'playing' && phase === 'answering' && Boolean(question)}
+              durationMs={roundDurationMs}
+              roundKey={question?.id ?? roundNum}
+              highlightLow={false}
+            />
           </div>
 
           {/* RIGHT (OPPONENT) */}
@@ -1051,6 +1457,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               artifact={myArtifact}
               showArtifact={Boolean(myArtifact)}
               side="left"
+              faceEnemy
               animState={leftAnim}
               sizeClass="h-44 sm:h-56 md:h-68"
               shieldActive={me.shield > 0}
@@ -1076,6 +1483,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               artifact={oppArtifact}
               showArtifact={Boolean(oppArtifact)}
               side="right"
+              faceEnemy
               animState={rightAnim}
               sizeClass="h-44 sm:h-56 md:h-68"
               shieldActive={opp.shield > 0}

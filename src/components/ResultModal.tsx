@@ -28,7 +28,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   onHome,
   onStartTribulation,
 }) => {
-  const isP1Win = summary.winner === 'p1';
+  const isP1Win = summary.winner === 'p1' && !summary.campaignInfo?.needsWrongRetry;
   const totalAns = summary.p1Correct + summary.p1Wrong;
   const accuracy = totalAns > 0 ? Math.round((summary.p1Correct / totalAns) * 100) : 0;
   const tribInfo = summary.tribulationInfo;
@@ -74,7 +74,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               : summary.campaignInfo
                 ? summary.campaignInfo.cleared
                   ? `第 ${summary.campaignInfo.unit} 关 · 斩魔通关！`
-                  : `第 ${summary.campaignInfo.unit} 关 · 闯关失手`
+                  : summary.campaignInfo.needsWrongRetry
+                    ? `第 ${summary.campaignInfo.unit} 关 · 余魔未尽`
+                    : `第 ${summary.campaignInfo.unit} 关 · 闯关失手`
                 : summary.mode === 'local_pvp'
                   ? isP1Win
                     ? '1P 剑压群雄 · 胜！'
@@ -102,9 +104,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                   : summary.campaignInfo.nextUnitUnlocked
                     ? `通关成功！已解锁【第 ${summary.campaignInfo.nextUnitUnlocked} 关】！`
                     : `全卷终关通关，登峰造极！`
-                : summary.campaignInfo.failedWord
-                  ? `📍 累计答错 4 题闯关失败！已记录断点至第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1}/${summary.campaignInfo.totalWords} 题「${summary.campaignInfo.failedWord}」，下次继续！`
-                  : `累计答错 4 题闯关失败，复盘错题后再次迎战【${summary.campaignInfo.bossName ?? '山海邪魔'}】！`}
+                : summary.campaignInfo.needsWrongRetry
+                  ? `⚔ 本轮尚余 ${summary.campaignInfo.pendingWrongCount ?? wrongReviews.length} 道错题未斩尽！需重新闯关把错题全部答对才算正式通关！`
+                  : summary.campaignInfo.failedWord
+                    ? `📍 累计答错 4 题闯关失败！已记录断点至第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1}/${summary.campaignInfo.totalWords} 题「${summary.campaignInfo.failedWord}」，下次继续！`
+                    : `累计答错 4 题闯关失败，复盘错题后再次迎战【${summary.campaignInfo.bossName ?? '山海邪魔'}】！`}
             </div>
           )}
 
@@ -280,9 +284,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                   : summary.campaignInfo
                     ? summary.campaignInfo.cleared && summary.campaignInfo.nextUnitUnlocked
                       ? `挑战第 ${summary.campaignInfo.nextUnitUnlocked} 关`
-                      : !summary.campaignInfo.cleared && summary.campaignInfo.failedWord
-                        ? `从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1} 题继续闯关`
-                        : '重闯本关'
+                      : summary.campaignInfo.needsWrongRetry
+                        ? `重闯清剿错题（${summary.campaignInfo.pendingWrongCount ?? wrongReviews.length} 题）`
+                        : !summary.campaignInfo.cleared && summary.campaignInfo.failedWord
+                          ? `从第 ${(summary.campaignInfo.resumeIndex ?? 0) + 1} 题继续闯关`
+                          : '重闯本关'
                     : '再战一局'}
               </button>
             )}

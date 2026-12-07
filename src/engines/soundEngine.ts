@@ -1,6 +1,141 @@
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private cachedLocalVoice: SpeechSynthesisVoice | null = null;
+  private voiceInitBound = false;
+  private audioCache = new Map<string, HTMLAudioElement>();
+  private activeAudio: HTMLAudioElement | null = null;
+  private speakSeq = 0;
+  private fallbackTimer: number | null = null;
   public muted = false;
+
+  constructor() {
+    this.initVoiceCache();
+  }
+
+  private initVoiceCache() {
+    if (this.voiceInitBound || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    this.voiceInitBound = true;
+    this.pickLocalOfflineVoice();
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+        this.pickLocalOfflineVoice();
+      });
+    } catch {
+      // Ignore on older browsers
+    }
+  }
+
+  /**
+   * Pick ONLY an offline local OS voice (localService === true).
+   * Never pick Edge's "Microsoft ... Online (Natural)" cloud voices, which stall 1-3s per word in China.
+   * On Chinese Windows where no local en-US voice is installed, local zh-CN SAPI5 still speaks English offline in ~30ms.
+   */
+  private pickLocalOfflineVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return null;
+
+      const isOffline = (v: SpeechSynthesisVoice) =>
+        v.localService === true && !/online|natural/i.test(v.name);
+      const localEnUs = voices.filter((v) => isOffline(v) && /^en[-_]US$/i.test(v.lang));
+      const localEnAny = voices.filter((v) => isOffline(v) && /^en([-_]|$)/i.test(v.lang));
+      const localAny = voices.filter((v) => isOffline(v));
+
+      const chosen =
+        localEnUs.find((v) => /zira|samantha|mark|alex|david/i.test(v.name)) ||
+        localEnUs[0] ||
+        localEnAny[0] ||
+        localAny[0] ||
+        null;
+
+      this.cachedLocalVoice = chosen;
+      return chosen;
+    } catch {
+      return null;
+    }
+  }
+
+  private getAudioUrl(word: string): string {
+    // Domestic CDN real US pronunciation (type=2 = American English)
+    return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=2`;
+  }
+
+  private getOrCreateAudio(word: string): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    const key = word.trim().toLowerCase();
+    if (!key) return null;
+    let audio = this.audioCache.get(key);
+    if (!audio) {
+      if (this.audioCache.size >= 240) {
+        const oldestKey = this.audioCache.keys().next().value;
+        if (oldestKey) this.audioCache.delete(oldestKey);
+      }
+      audio = new Audio(this.getAudioUrl(word.trim()));
+      audio.preload = 'auto';
+      this.audioCache.set(key, audio);
+    }
+    return audio;
+  }
+
+  /** Preload audio silently into memory (e.g. on card hover or next battle word) for 0ms click playback */
+  public prefetchWord(word: string) {
+    if (this.muted || !word?.trim()) return;
+    const audio = this.getOrCreateAudio(word);
+    if (audio && audio.readyState === 0) {
+      try {
+        audio.load();
+      } catch {
+        // Ignore preload errors
+      }
+    }
+  }
+
+  private speakOfflineFallback(word: string) {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+      }
+      const utter = new SpeechSynthesisUtterance(word);
+      const voice = this.cachedLocalVoice ?? this.pickLocalOfflineVoice();
+      if (voice) {
+        utter.voice = voice;
+        utter.lang = voice.lang || 'en-US';
+      } else {
+        utter.lang = 'en-US';
+      }
+      utter.rate = 0.96;
+      utter.pitch = 1.0;
+      synth.speak(utter);
+    } catch {
+      // Ignore speech synthesis errors on unsupported browsers
+    }
+  }
+
+  public stopSpeaking() {
+    this.speakSeq += 1;
+    if (this.fallbackTimer !== null) {
+      window.clearTimeout(this.fallbackTimer);
+      this.fallbackTimer = null;
+    }
+    if (this.activeAudio) {
+      try {
+        this.activeAudio.pause();
+        this.activeAudio.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+      this.activeAudio = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+      }
+    }
+  }
 
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
@@ -18,16 +153,59 @@ class SoundEngine {
   }
 
   public speakWord(word: string) {
-    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(word);
-      utter.lang = 'en-US';
-      utter.rate = 0.92;
-      utter.pitch = 1.0;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Ignore speech synthesis errors on unsupported browsers
+    const clean = word?.trim();
+    if (this.muted || !clean || typeof window === 'undefined') return;
+
+    this.stopSpeaking();
+    const mySeq = this.speakSeq;
+
+    const audio = this.getOrCreateAudio(clean);
+    if (!audio) {
+      this.speakOfflineFallback(clean);
+      return;
+    }
+
+    let settled = false;
+    const clearTimer = () => {
+      if (this.fallbackTimer !== null) {
+        window.clearTimeout(this.fallbackTimer);
+        this.fallbackTimer = null;
+      }
+    };
+    const triggerFallback = () => {
+      if (settled || mySeq !== this.speakSeq) return;
+      settled = true;
+      clearTimer();
+      try {
+        audio.pause();
+      } catch {
+        // Ignore
+      }
+      this.speakOfflineFallback(clean);
+    };
+
+    this.activeAudio = audio;
+    audio.currentTime = 0;
+
+    // Fast path: if audio is already buffered (prefetched or previously played), play immediately (<10ms)
+    const onPlaying = () => {
+      if (mySeq !== this.speakSeq) return;
+      settled = true;
+      clearTimer();
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('error', triggerFallback);
+    };
+    audio.addEventListener('playing', onPlaying, { once: true });
+    audio.addEventListener('error', triggerFallback, { once: true });
+
+    // If domestic audio hasn't started playing within 650ms (e.g. offline/blocked), immediately fall back to local offline speech
+    this.fallbackTimer = window.setTimeout(triggerFallback, 650);
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        triggerFallback();
+      });
     }
   }
 

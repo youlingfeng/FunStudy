@@ -21,13 +21,16 @@ import {
   MYTHIC_ARTIFACTS,
   SPIRIT_WEAPONS,
 } from '../data/weapons';
+import { useShallow } from 'zustand/react/shallow';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
 import type { WeaponDef } from '../types/game';
 import { DomainThumbnail } from './DomainShaderCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { HeroCardVfxOverlay } from './HeroCardVfxOverlay';
 import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { WeaponVisual } from './WeaponVisual';
+import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
 
 interface SkinWardrobeProps {
   onBack: () => void;
@@ -67,7 +70,40 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     equipPet,
     unlockPet,
     addDevTestStones,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      spiritStones: s.spiritStones,
+      ownedCharacters: s.ownedCharacters,
+      ownedSkins: s.ownedSkins,
+      equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
+      ownedWeapons: s.ownedWeapons,
+      equippedWeaponId: s.equippedWeaponId,
+      ownedArtifacts: s.ownedArtifacts,
+      equippedArtifactId: s.equippedArtifactId,
+      ownedPets: s.ownedPets,
+      equippedPetId: s.equippedPetId,
+      ownedDomains: s.ownedDomains,
+      equippedDomainId: s.equippedDomainId,
+      equipDomain: s.equipDomain,
+      unlockDomain: s.unlockDomain,
+      avatarStyle: s.avatarStyle,
+      setAvatarStyle: s.setAvatarStyle,
+      p2CharacterId: s.p2CharacterId,
+      equipCharacter: s.equipCharacter,
+      setP2Character: s.setP2Character,
+      unlockCharacter: s.unlockCharacter,
+      equipSkin: s.equipSkin,
+      unlockSkin: s.unlockSkin,
+      equipWeapon: s.equipWeapon,
+      unlockWeapon: s.unlockWeapon,
+      equipArtifact: s.equipArtifact,
+      unlockArtifact: s.unlockArtifact,
+      equipPet: s.equipPet,
+      unlockPet: s.unlockPet,
+      addDevTestStones: s.addDevTestStones,
+    }))
+  );
 
   const isLocalDev =
     import.meta.env.DEV &&
@@ -82,6 +118,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
   const [previewWeaponId, setPreviewWeaponId] = useState<string | null | undefined>(undefined);
   const [previewDomainId, setPreviewDomainId] = useState<string | null>(equippedDomainId);
   const [previewArtifactId, setPreviewArtifactId] = useState<string | null | undefined>(undefined);
+  const [previewPetId, setPreviewPetId] = useState<string | null>(equippedPetId);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeChar = CHARACTERS.find((c) => c.id === selectedCharId) ?? CHARACTERS[0];
@@ -94,8 +131,20 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
   const previewArtifact =
     previewArtifactId === undefined ? activeArtifact : getArtifactById(previewArtifactId);
   const activePet = PETS.find((p) => p.id === equippedPetId) ?? null;
+  const previewPet = PETS.find((p) => p.id === previewPetId) ?? null;
   const equippedDomain = getDomainById(equippedDomainId);
   const previewDomain = getDomainById(previewDomainId);
+
+  const showcaseWeapon = tab === 'skins' ? activeWeapon : previewWeapon;
+  const showcaseArtifact = tab === 'skins' ? activeArtifact : previewArtifact;
+  const showcasePet = tab === 'pets' ? previewPet : activePet;
+  const wardrobeShowcase = useHeroCardShowcase({
+    weapon: showcaseWeapon,
+    artifact: showcaseArtifact,
+    pet: showcasePet,
+    autoSchedule: false,
+    triggerOnChange: true,
+  });
 
   const isCharOwned = ownedCharacters.includes(activeChar.id);
   const isCharEquipped = equippedCharacterId === activeChar.id;
@@ -156,12 +205,16 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     }
     if (owned) {
       soundEngine.playSlash(wp.tier >= 4);
+      const alreadyPreviewing = previewWeapon?.id === wp.id;
       equipWeapon(wp.id);
       setPreviewWeaponId(wp.id);
+      if (alreadyPreviewing) wardrobeShowcase.triggerMount(false);
       showToast(`已踏上御风飞行器【${wp.rarity} · ${wp.name}】！`);
     } else if (unlockWeapon(wp.id)) {
       soundEngine.playVictory();
+      const alreadyPreviewing = previewWeapon?.id === wp.id;
       setPreviewWeaponId(wp.id);
+      if (alreadyPreviewing) wardrobeShowcase.triggerMount(false);
       showToast(`祭炼成功！已御风驾驭【${wp.rarity} · ${wp.name}】！`);
     } else {
       soundEngine.playWrong();
@@ -181,12 +234,16 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     }
     if (owned) {
       soundEngine.playCorrect(true);
+      const alreadyPreviewing = previewArtifact?.id === art.id;
       equipArtifact(art.id);
       setPreviewArtifactId(art.id);
+      if (alreadyPreviewing) wardrobeShowcase.triggerArtifact(false);
       showToast(`已悬护上古法宝【${art.rarity} · ${art.name}】！`);
     } else if (unlockArtifact(art.id)) {
       soundEngine.playVictory();
+      const alreadyPreviewing = previewArtifact?.id === art.id;
       setPreviewArtifactId(art.id);
+      if (alreadyPreviewing) wardrobeShowcase.triggerArtifact(false);
       showToast(`祭炼成功！法宝【${art.rarity} · ${art.name}】已悬护肩侧！`);
     } else {
       soundEngine.playWrong();
@@ -200,20 +257,29 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     if (equipped) {
       soundEngine.playClick();
       equipPet(null);
+      setPreviewPetId(null);
       showToast(`已收回灵宠【${petName}】`);
       return;
     }
     if (owned) {
       soundEngine.playCorrect(true);
       equipPet(petId);
+      setPreviewPetId(petId);
       showToast(`灵宠【${rarity} · ${petName}】已伴随出战！`);
     } else if (unlockPet(petId)) {
       soundEngine.playVictory();
+      setPreviewPetId(petId);
       showToast(`购买契约成功！【${rarity} · ${petName}】已伴随出战！`);
     } else {
       soundEngine.playWrong();
       showToast(`灵石不足，还差 ${price - spiritStones} 灵石！`);
     }
+  };
+
+  const handlePreviewPet = (petId: string) => {
+    soundEngine.playClick();
+    setPreviewPetId(petId);
+    if (previewPetId === petId) wardrobeShowcase.triggerPet(true);
   };
 
   return (
@@ -390,8 +456,19 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                   sizeClass="h-72 md:h-80"
                   pet={activePet}
                   showPet={Boolean(activePet)}
+                  artifactPulseKey={wardrobeShowcase.artifactPulseKey}
+                  petOrbitKey={wardrobeShowcase.petOrbitKey}
+                  mountFlyInKey={wardrobeShowcase.mountFlyInKey}
+                  onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
+                  onPetClick={() => wardrobeShowcase.triggerPet(true)}
+                  onMountClick={() => wardrobeShowcase.triggerMount(true)}
                 />
               </div>
+
+              <HeroCardVfxOverlay
+                event={wardrobeShowcase.vfxEvent}
+                className="absolute inset-0 w-full h-full z-[24]"
+              />
 
               <div className="relative z-20 w-full text-center">
                 <div className="font-serif-sc text-lg font-bold text-white">
@@ -534,6 +611,8 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                           <img
                             src={skin.imageUrl}
                             alt={skin.name}
+                            loading="lazy"
+                            decoding="async"
                             style={{ filter: skin.imageFilter }}
                             className="relative h-full w-auto object-contain drop-shadow"
                           />
@@ -665,8 +744,19 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                 sizeClass="h-68 md:h-76"
                 pet={activePet}
                 showPet={Boolean(activePet)}
+                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
+                petOrbitKey={wardrobeShowcase.petOrbitKey}
+                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
+                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
+                onPetClick={() => wardrobeShowcase.triggerPet(true)}
+                onMountClick={() => wardrobeShowcase.triggerMount(true)}
               />
             </div>
+
+            <HeroCardVfxOverlay
+              event={wardrobeShowcase.vfxEvent}
+              className="absolute inset-0 w-full h-full z-[24]"
+            />
 
             <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
               <div className="text-xs font-bold text-white">
@@ -687,7 +777,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-serif-sc text-lg font-bold text-white flex items-center gap-2">
-                  <Wind className="w-5 h-5 text-cyan-300" /> 御风飞行阁（5 件神话脚底飞行器）
+                  <Wind className="w-5 h-5 text-cyan-300" /> 御风飞行阁（{SPIRIT_WEAPONS.length} 件神话脚底飞行器）
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   纯外观与御风流云特效装饰：装备后悬浮于人物脚底踏剑凌空，全门派 36 套立绘通用，可与左上角法宝、右下角灵宠同时佩戴！
@@ -814,8 +904,19 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                 sizeClass="h-68 md:h-76"
                 pet={activePet}
                 showPet={Boolean(activePet)}
+                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
+                petOrbitKey={wardrobeShowcase.petOrbitKey}
+                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
+                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
+                onPetClick={() => wardrobeShowcase.triggerPet(true)}
+                onMountClick={() => wardrobeShowcase.triggerMount(true)}
               />
             </div>
+
+            <HeroCardVfxOverlay
+              event={wardrobeShowcase.vfxEvent}
+              className="absolute inset-0 w-full h-full z-[24]"
+            />
 
             <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
               <div className="text-xs font-bold text-white">
@@ -939,97 +1040,181 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
 
       {/* ===== TAB 3: 6 SPIRIT PETS ===== */}
       {tab === 'pets' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-6">
-          <div className="mb-4">
-            <h2 className="font-serif-sc text-xl font-bold text-white">
-              灵宠仙兽阁（六只纯外观伴随灵宠）
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              灵宠将悬浮伴随在人物右下角出战！纯外观与炫酷特效装饰（无属性加成），每次答对时灵宠都会飞身绽放专属灵光特效。
-            </p>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT: Live hero card with pet companion preview */}
+          <div className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-cyan-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[480px]">
+            <div
+              className="absolute inset-0 transition-all duration-500 pointer-events-none"
+              style={{
+                background: previewPet
+                  ? `radial-gradient(circle at 50% 46%, ${previewPet.vfxColor}33 0%, transparent 68%)`
+                  : 'radial-gradient(circle at 50% 46%, rgba(148,163,184,0.1) 0%, transparent 60%)',
+              }}
+            />
+            <div className="w-full flex items-center justify-between z-20 gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-xs font-bold text-cyan-200 shrink-0">
+                灵宠伴随实时预览
+              </span>
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  setPreviewPetId(null);
+                }}
+                className="px-2.5 py-1 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 cursor-pointer"
+              >
+                无灵宠对比
+              </button>
+            </div>
+
+            <div className="relative z-10 mt-6 mb-1 flex items-center justify-center">
+              <HeroAuraDisplay
+                skin={previewSkin}
+                weapon={activeWeapon}
+                showWeapon={Boolean(activeWeapon)}
+                artifact={activeArtifact}
+                showArtifact={Boolean(activeArtifact)}
+                sizeClass="h-72 md:h-80"
+                pet={previewPet}
+                showPet={Boolean(previewPet)}
+                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
+                petOrbitKey={wardrobeShowcase.petOrbitKey}
+                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
+                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
+                onPetClick={() => wardrobeShowcase.triggerPet(true)}
+                onMountClick={() => wardrobeShowcase.triggerMount(true)}
+              />
+              <HeroCardVfxOverlay
+                event={wardrobeShowcase.vfxEvent}
+                className="absolute inset-0 w-full h-full z-[24]"
+              />
+            </div>
+
+            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
+              <div className="text-xs font-bold text-white flex items-center justify-center gap-1.5">
+                {previewPet ? (
+                  <>
+                    <span style={{ color: previewPet.vfxColor }}>◆</span>
+                    {previewPet.rarity} · {previewPet.name}（{previewPet.species}）
+                    {equippedPetId === previewPet.id && (
+                      <span className="text-emerald-300">· 伴随出战中</span>
+                    )}
+                  </>
+                ) : (
+                  '当前无灵宠随行 · 点击右侧灵宠卡片预览'
+                )}
+              </div>
+              <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                {previewPet
+                  ? `「${previewPet.skillName}」— ${previewPet.skillDesc}`
+                  : '六只灵宠均为纯外观伴随装饰，悬浮于人物右下角，无属性加成。'}
+              </p>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {PETS.map((pet) => {
-              const owned = ownedPets.includes(pet.id);
-              const equipped = equippedPetId === pet.id;
-              const rStyle = RARITY_STYLE_MAP[pet.rarity];
-              return (
-                <div
-                  key={pet.id}
-                  className={`rounded-2xl bg-slate-900/85 border p-5 flex flex-col justify-between gap-4 transition ${
-                    equipped ? rStyle.border : 'border-slate-800 hover:border-slate-600'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${rStyle.badge}`}>
-                        {pet.rarity} · {pet.species}
-                      </span>
-                      {equipped ? (
-                        <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
-                          <Check className="w-3.5 h-3.5" /> 伴随出战
-                        </span>
-                      ) : owned ? (
-                        <span className="text-xs text-cyan-300">已契约</span>
-                      ) : (
-                        <span className="text-xs font-mono font-bold text-amber-300">
-                          {pet.price} 灵石
-                        </span>
-                      )}
-                    </div>
+          {/* RIGHT: pet cards */}
+          <div className="lg:col-span-7">
+            <div className="mb-4">
+              <h2 className="font-serif-sc text-xl font-bold text-white">
+                灵宠仙兽阁（六只纯外观伴随灵宠）
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                点击卡片在左侧人物身上实时预览伴随效果！灵宠悬浮于人物右下角出战，纯外观与炫酷特效装饰（无属性加成），每次答对时灵宠都会飞身绽放专属灵光特效。
+              </p>
+            </div>
 
-                    <div className="h-36 rounded-xl bg-slate-950/80 border border-white/5 flex items-center justify-center relative overflow-hidden mb-3">
-                      <div
-                        className="absolute inset-4 rounded-full blur-xl opacity-35"
-                        style={{ backgroundColor: pet.vfxColor }}
-                      />
-                      <img
-                        src={pet.imageUrl}
-                        alt={pet.name}
-                        className="relative z-10 h-28 w-auto object-contain anim-pet-left drop-shadow-[0_8px_16px_rgba(0,0,0,0.85)]"
-                      />
-                    </div>
-
-                    <div className="font-serif-sc text-lg font-bold text-white">
-                      {pet.species} · {pet.name}
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]">
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold">
-                        人物右下角伴随 · 纯外观特效
-                      </span>
-                    </div>
-
-                    <div className="mt-3 rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
-                      <div className="text-xs font-bold text-cyan-200 flex items-center gap-1">
-                        <Sparkles className="w-3.5 h-3.5" /> 灵宠神通：【{pet.skillName}】
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                        {pet.skillDesc}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={() => handlePetAction(pet.id, pet.name, pet.rarity, pet.price)}
-                    className={`w-full py-2.5 rounded-xl font-bold text-sm transition cursor-pointer ${
-                      equipped
-                        ? 'bg-emerald-500/20 hover:bg-rose-500/20 border border-emerald-400/50 hover:border-rose-400/50 text-emerald-200 hover:text-rose-200'
-                        : owned
-                          ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
-                          : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950'
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {PETS.map((pet) => {
+                const owned = ownedPets.includes(pet.id);
+                const equipped = equippedPetId === pet.id;
+                const previewing = previewPetId === pet.id;
+                const rStyle = RARITY_STYLE_MAP[pet.rarity];
+                return (
+                  <div
+                    key={pet.id}
+                    onClick={() => handlePreviewPet(pet.id)}
+                    className={`rounded-2xl bg-slate-900/85 border p-5 flex flex-col justify-between gap-4 transition cursor-pointer ${
+                      previewing
+                        ? 'ring-1 ring-cyan-300/80 border-cyan-400/60'
+                        : equipped
+                          ? rStyle.border
+                          : 'border-slate-800 hover:border-slate-600'
                     }`}
                   >
-                    {equipped
-                      ? '✓ 伴随出战（点击收回）'
-                      : owned
-                        ? '召唤伴随出战'
-                        : `购买契约 (${pet.price} 灵石)`}
-                  </button>
-                </div>
-              );
-            })}
+                    <div>
+                      <div className="flex items-center justify-between mb-3">
+                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${rStyle.badge}`}>
+                          {pet.rarity} · {pet.species}
+                        </span>
+                        {equipped ? (
+                          <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
+                            <Check className="w-3.5 h-3.5" /> 伴随出战
+                          </span>
+                        ) : owned ? (
+                          <span className="text-xs text-cyan-300">已契约</span>
+                        ) : (
+                          <span className="text-xs font-mono font-bold text-amber-300">
+                            {pet.price} 灵石
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-36 rounded-xl bg-slate-950/80 border border-white/5 flex items-center justify-center relative overflow-hidden mb-3">
+                        <div
+                          className="absolute inset-4 rounded-full blur-xl opacity-35"
+                          style={{ backgroundColor: pet.vfxColor }}
+                        />
+                        <img
+                          src={pet.imageUrl}
+                          alt={pet.name}
+                          loading="lazy"
+                          decoding="async"
+                          className="relative z-10 h-28 w-auto object-contain anim-pet-left drop-shadow-[0_8px_16px_rgba(0,0,0,0.85)]"
+                        />
+                      </div>
+
+                      <div className="font-serif-sc text-lg font-bold text-white">
+                        {pet.species} · {pet.name}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 mt-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold">
+                          人物右下角伴随 · 纯外观特效
+                        </span>
+                      </div>
+
+                      <div className="mt-3 rounded-xl bg-slate-950/75 border border-slate-800 p-2.5">
+                        <div className="text-xs font-bold text-cyan-200 flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5" /> 灵宠神通：【{pet.skillName}】
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                          {pet.skillDesc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePetAction(pet.id, pet.name, pet.rarity, pet.price);
+                      }}
+                      className={`w-full py-2.5 rounded-xl font-bold text-sm transition cursor-pointer ${
+                        equipped
+                          ? 'bg-emerald-500/20 hover:bg-rose-500/20 border border-emerald-400/50 hover:border-rose-400/50 text-emerald-200 hover:text-rose-200'
+                          : owned
+                            ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950'
+                            : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950'
+                      }`}
+                    >
+                      {equipped
+                        ? '✓ 伴随出战（点击收回）'
+                        : owned
+                          ? '召唤伴随出战'
+                          : `购买契约 (${pet.price} 灵石)`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </main>
       )}

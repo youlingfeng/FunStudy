@@ -1,5 +1,6 @@
 import React from 'react';
 import type { WeaponDef } from '../types/game';
+import { MountShaderOverlay } from './MountShaderOverlay';
 
 interface WeaponVisualProps {
   weapon: WeaponDef;
@@ -13,7 +14,7 @@ interface WeaponVisualProps {
  * - Flying Swords: 青莲飞剑 / 太阿寒霜剑 / 紫郢九霄飞剑 / 诛仙星河剑阵 / 轩辕混沌神剑
  * - Artifacts: 紫金斩仙葫芦 / 芭蕉离火宝扇 / 玲珑黄金宝塔 / 昆仑番天大印 / 东皇混沌太一钟
  */
-export const WeaponVisual: React.FC<WeaponVisualProps> = ({
+export const WeaponVisual: React.FC<WeaponVisualProps> = React.memo(({
   weapon,
   className = 'w-24 h-24',
   compact = false,
@@ -375,6 +376,53 @@ export const WeaponVisual: React.FC<WeaponVisualProps> = ({
     }
   };
 
+  // Fast path: when high-res WebP artwork exists, skip the hidden SVG + feGaussianBlur + blur-2xl layers completely!
+  if (weapon.imageUrl) {
+    return (
+      <div className={`relative inline-flex items-center justify-center ${className}`}>
+        {tier >= 2 && (
+          <div
+            className="absolute -inset-2 rounded-full pointer-events-none"
+            style={{
+              background: `radial-gradient(circle, ${weapon.glowColor} 0%, transparent 68%)`,
+              opacity: tier >= 5 ? 0.55 : tier >= 3 ? 0.42 : 0.3,
+            }}
+          />
+        )}
+        {weapon.mountVfxKind ? (
+          <MountShaderOverlay
+            imageUrl={weapon.imageUrl}
+            alt={weapon.name}
+            vfxKind={weapon.mountVfxKind}
+            className="relative z-10 w-[96%] h-[92%] pointer-events-none select-none"
+            style={{
+              filter:
+                tier >= 3
+                  ? `drop-shadow(0 0 8px ${weapon.glowColor})`
+                  : 'drop-shadow(0 3px 6px rgba(0,0,0,0.65))',
+            }}
+          />
+        ) : (
+          <img
+            src={weapon.imageUrl}
+            alt={weapon.name}
+            loading="lazy"
+            decoding="async"
+            className={`relative z-10 object-contain pointer-events-none select-none ${
+              weapon.category === 'flying_sword' ? 'w-[96%] h-[88%]' : 'h-[92%] w-auto'
+            }`}
+            style={{
+              filter:
+                tier >= 3
+                  ? `drop-shadow(0 0 8px ${weapon.glowColor})`
+                  : 'drop-shadow(0 3px 6px rgba(0,0,0,0.65))',
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`relative inline-flex items-center justify-center ${className}`}>
       {/* Tier 2+ Ambient Glow Backdrop */}
@@ -434,6 +482,8 @@ export const WeaponVisual: React.FC<WeaponVisualProps> = ({
         <img
           src={weapon.imageUrl}
           alt={weapon.name}
+          loading="lazy"
+          decoding="async"
           className={`absolute z-20 object-contain pointer-events-none select-none ${
             weapon.category === 'flying_sword' ? 'w-[96%] h-[88%]' : 'h-[92%] w-auto'
           }`}
@@ -449,4 +499,4 @@ export const WeaponVisual: React.FC<WeaponVisualProps> = ({
       )}
     </div>
   );
-};
+});

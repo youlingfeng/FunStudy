@@ -53,9 +53,9 @@ float noise(vec2 p) {
 
 float fbm(vec2 p) {
   float v = 0.0;
-  float amp = 0.5;
+  float amp = 0.54;
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     v += amp * noise(p);
     p = rot * p * 2.04 + vec2(1.7, 9.2);
     amp *= 0.5;
@@ -417,19 +417,22 @@ void main() {
   float edgeFade = smoothstep(1.03, 0.34, r);
   if (edgeFade <= 0.001) { gl_FragColor = vec4(0.0); return; }
 
-  // Palette: Imperial Gold + Molten Amber + Incandescent White-Gold + Obsidian Bronze
-  vec3 colObsidian = vec3(0.05, 0.04, 0.06);
-  vec3 colBronze   = vec3(0.42, 0.24, 0.05);
-  vec3 colAmber    = vec3(0.96, 0.62, 0.10);
-  vec3 colGold     = vec3(1.00, 0.85, 0.32);
-  vec3 colWhite    = vec3(1.00, 0.98, 0.86);
+  // Palette: Black-Gold Obsidian Lacquer + Antique Bronze + Gilded Gold + Molten White-Gold
+  vec3 colObsidian  = vec3(0.03, 0.025, 0.04);
+  vec3 colInkGold   = vec3(0.14, 0.10, 0.05);
+  vec3 colBronze    = vec3(0.46, 0.30, 0.09);
+  vec3 colAmber     = vec3(0.92, 0.64, 0.16);
+  vec3 colGold      = vec3(1.00, 0.85, 0.38);
+  vec3 colWhite     = vec3(1.00, 0.97, 0.84);
 
-  // 1. Soft swirling golden Daoist aura mist behind the formation
+  // 1. Soft dark-gold swirling aura mist + warm antique-gold compass backlight behind the black trigrams
   vec2 qp = rot2d(t * 0.07) * c * 2.1;
   float qi = fbm(qp + vec2(fbm(qp + t * 0.12), fbm(qp - t * 0.10 + 3.1)));
   float qiMask = smoothstep(0.18, 0.85, qi) * smoothstep(0.98, 0.14, r);
+  // Subtle gilded annulus behind r=0.37..0.62 so the obsidian-black trigrams stand out clearly!
+  float compassBand = smoothstep(0.34, 0.38, r) * smoothstep(0.64, 0.60, r);
 
-  // 2. Central Golden Taiji Yin-Yang rotating smoothly
+  // 2. Central Black-Gold Taiji Yin-Yang rotating smoothly
   vec2 tc = rot2d(t * 0.24) * c;
   float taijiR = 0.33;
   float taijiMask = smoothstep(taijiR + 0.015, taijiR - 0.015, r);
@@ -437,77 +440,87 @@ void main() {
   float yangHalf = smoothstep(-0.022, 0.022, sCurve);
   float seamGlow = exp(-abs(sCurve) * 44.0) * taijiMask;
   float taijiRim = exp(-abs(r - taijiR) * 48.0);
-  float eyeTop = smoothstep(0.052, 0.032, length(tc - vec2(0.0, taijiR * 0.5)));
-  float eyeBot = smoothstep(0.052, 0.032, length(tc - vec2(0.0, -taijiR * 0.5)));
+  float eyeTopD = length(tc - vec2(0.0, taijiR * 0.5));
+  float eyeBotD = length(tc - vec2(0.0, -taijiR * 0.5));
+  float eyeTop = smoothstep(0.054, 0.034, eyeTopD);
+  float eyeTopRim = exp(-abs(eyeTopD - 0.044) * 58.0) * yangHalf;
+  float eyeBot = smoothstep(0.054, 0.034, eyeBotD);
 
-  // 3. Golden Xiantian Eight Trigrams with SEQUENTIAL illumination & dimming (顺序明灭!)
+  // 3. Black-Gold Xiantian Eight Trigrams with gilded rim & SEQUENTIAL molten-gold ignition (黑金描边 + 顺序明灭!)
   vec2 bc = rot2d(-t * 0.08) * c;
   float bang = mod(atan(bc.y, bc.x) + PI + PI / 8.0, TAU);
   float sector = floor(bang / (TAU / 8.0)); // 0..7 in sequential ring order
   float localAng = mod(bang, TAU / 8.0) - (TAU / 16.0);
   float absLocal = abs(localAng);
-  float tangMask = smoothstep(0.24, 0.20, absLocal);
+  float tangOuter = smoothstep(0.255, 0.220, absLocal);
+  float tangInner = smoothstep(0.228, 0.195, absLocal);
 
   // Sequential chasing wave lighting trigrams 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 0
   float activePos = mod(t * 1.45, 8.0);
-  float rawDiff = mod(activePos - sector + 8.0, 8.0); // 0 = just ignited, 1..2 = trailing fade, 3..7 = dim
-  float ignite = smoothstep(0.28, 0.0, abs(rawDiff - 0.25)) + exp(-rawDiff * 1.25);
-  float seqBright = mix(0.22, 1.85, clamp(ignite, 0.0, 1.0));
-  float seqBloom = exp(-rawDiff * 1.45) * 0.85;
+  float rawDiff = mod(activePos - sector + 8.0, 8.0);
+  float ignite = clamp(smoothstep(0.28, 0.0, abs(rawDiff - 0.25)) + exp(-rawDiff * 1.3), 0.0, 1.0);
+  float seqBloom = exp(-rawDiff * 1.45) * 0.92;
 
-  float trigramBar = 0.0;
+  float trigramOuter = 0.0;
+  float trigramCore = 0.0;
   float trigramHalo = 0.0;
   for (int i = 0; i < 3; i++) {
     float fi = float(i);
     float barR = 0.43 + fi * 0.064;
     float isYang = trigramBit(sector, fi);
-    float gap = isYang > 0.5 ? 1.0 : smoothstep(0.026, 0.056, absLocal);
-    float bar = smoothstep(0.023, 0.011, abs(r - barR)) * tangMask * gap;
-    float halo = exp(-abs(r - barR) * 20.0) * smoothstep(0.30, 0.15, absLocal) * gap;
-    trigramBar += bar;
+    float gapOuter = isYang > 0.5 ? 1.0 : smoothstep(0.020, 0.046, absLocal);
+    float gapInner = isYang > 0.5 ? 1.0 : smoothstep(0.038, 0.064, absLocal);
+    float bOut = smoothstep(0.026, 0.017, abs(r - barR)) * tangOuter * gapOuter;
+    float bIn  = smoothstep(0.016, 0.008, abs(r - barR)) * tangInner * gapInner;
+    float halo = exp(-abs(r - barR) * 19.0) * smoothstep(0.30, 0.15, absLocal) * gapOuter;
+    trigramOuter = max(trigramOuter, bOut);
+    trigramCore = max(trigramCore, bIn);
     trigramHalo += halo;
   }
-  trigramBar = clamp(trigramBar, 0.0, 1.0);
+  float trigramRim = clamp(trigramOuter - trigramCore * 0.92, 0.0, 1.0);
   trigramHalo = clamp(trigramHalo, 0.0, 1.0);
 
-  // Inner & outer golden Bagua compass rings
+  // Inner & outer gilded Bagua compass rings
   float ringInner = exp(-abs(r - 0.37) * 52.0);
   float ringOuter = exp(-abs(r - 0.62) * 42.0);
-  float ringOuterGlow = exp(-abs(r - 0.62) * 11.0) * 0.38;
+  float ringOuterGlow = exp(-abs(r - 0.62) * 11.0) * 0.36;
 
-  // 4. Dual Coiling Dragons (二龙环绕: 鎏金阳龙 + 玄墨乌金阴龙) orbiting counterclockwise around Bagua!
+  // 4. Dual Coiling Black-Gold Dragons (玄墨鎏金双龙): translucent obsidian body + soft antique-gold scale & edge rim!
   vec3 dragonsCol = vec3(0.0);
   float dragonsAlpha = 0.0;
   if (u_hasTex > 0.5) {
-    // Both dragons orbit counterclockwise together (head-first!)
     vec2 d1c = rot2d(t * 0.18) * c;
     vec2 d2c = rot2d(t * 0.18 + PI) * c;
-    vec2 d1 = sampleHalfDragon(d1c, t);         // Radiant Imperial Gold Dragon
-    vec2 d2 = sampleHalfDragon(d2c, t + 2.4);   // Obsidian-Gold Black Dragon (180 deg opposite)
+    vec2 d1 = sampleHalfDragon(d1c, t);
+    vec2 d2 = sampleHalfDragon(d2c, t + 2.4);
 
-    // Shimmering scale highlight wave
-    float shimmer1 = 0.88 + 0.28 * sin(atan(d1c.y, d1c.x) * 3.0 - t * 2.4);
-    float shimmer2 = 0.88 + 0.28 * sin(atan(d2c.y, d2c.x) * 3.0 - t * 2.4);
+    float shimmer1 = 0.88 + 0.26 * sin(atan(d1c.y, d1c.x) * 3.0 - t * 2.4);
+    float shimmer2 = 0.88 + 0.26 * sin(atan(d2c.y, d2c.x) * 3.0 - t * 2.4);
 
-    // Both coiling dragons in soft, misty antique champagne-gold: clearly visible yet understated, never stealing focus!
-    vec3 softBronze = vec3(0.42, 0.30, 0.12);
-    vec3 softChampagne = vec3(0.84, 0.72, 0.44);
-    vec3 softPearlGold = vec3(0.96, 0.90, 0.72);
-    vec3 dCol1 = mix(softBronze, softChampagne, smoothstep(0.08, 0.62, d1.x));
-    dCol1 = mix(dCol1, softPearlGold, smoothstep(0.62, 0.98, d1.x)) * (0.85 + 0.18 * shimmer1);
-    vec3 dCol2 = mix(softBronze, softChampagne, smoothstep(0.08, 0.62, d2.x));
-    dCol2 = mix(dCol2, softPearlGold, smoothstep(0.62, 0.98, d2.x)) * (0.85 + 0.18 * shimmer2);
+    vec3 dObsidian = vec3(0.04, 0.035, 0.05);
+    vec3 dBronze   = vec3(0.46, 0.33, 0.12);
+    vec3 dGoldRim  = vec3(0.92, 0.78, 0.44);
 
-    // Gentle translucent alpha (~0.64) so dragon details read clearly while keeping hero & sequential Bagua dominant
-    float a1 = d1.y * 0.64;
-    float a2 = d2.y * 0.64;
+    // Edge contour + scale ridges pick up soft antique gold so black dragons read clearly against dark backdrop
+    float rim1 = smoothstep(0.06, 0.24, d1.y) * (1.0 - smoothstep(0.32, 0.72, d1.y));
+    float scale1 = smoothstep(0.36, 0.92, d1.x);
+    vec3 dCol1 = mix(dObsidian, dBronze, smoothstep(0.14, 0.52, d1.x) * 0.68);
+    dCol1 = mix(dCol1, dGoldRim, clamp(scale1 * 0.72 + rim1 * 0.58, 0.0, 0.92)) * (0.86 + 0.16 * shimmer1);
+
+    float rim2 = smoothstep(0.06, 0.24, d2.y) * (1.0 - smoothstep(0.32, 0.72, d2.y));
+    float scale2 = smoothstep(0.36, 0.92, d2.x);
+    vec3 dCol2 = mix(dObsidian, dBronze, smoothstep(0.14, 0.52, d2.x) * 0.68);
+    dCol2 = mix(dCol2, dGoldRim, clamp(scale2 * 0.72 + rim2 * 0.58, 0.0, 0.92)) * (0.86 + 0.16 * shimmer2);
+
+    float a1 = d1.y * 0.72;
+    float a2 = d2.y * 0.72;
     dragonsCol = mix(dragonsCol, dCol2, a2);
     dragonsAlpha = max(dragonsAlpha, a2);
     dragonsCol = mix(dragonsCol, dCol1, a1);
     dragonsAlpha = max(dragonsAlpha, a1);
   }
 
-  // 5. Floating golden Daoist qi sparks
+  // 5. Floating antique-gold Daoist qi sparks
   vec2 sg = vec2(c.x * 9.5, c.y * 9.0 - t * 0.85);
   vec2 sId = floor(sg);
   vec2 sUv = fract(sg) - 0.5;
@@ -519,31 +532,44 @@ void main() {
     spark = exp(-length(sUv - so) * 16.0) * tw * smoothstep(0.96, 0.2, r);
   }
 
-  // Compose full Golden Dual-Dragon Bagua Domain
-  vec3 color = mix(colObsidian, colBronze, qi) * qiMask * 0.78;
+  // Compose Black-Gold Obsidian & Gilded Bagua Domain
+  vec3 color = mix(colObsidian, colBronze, qi * 0.85) * qiMask * 0.72;
   float alpha = qiMask * 0.58;
 
-  // Golden Taiji disk
-  vec3 taijiCol = mix(colObsidian + colBronze * 0.22, mix(colAmber, colGold, 0.68), yangHalf);
-  taijiCol = mix(taijiCol, colObsidian, eyeTop * yangHalf);
-  taijiCol = mix(taijiCol, colWhite, eyeBot * (1.0 - yangHalf));
-  color = mix(color, taijiCol, taijiMask * 0.88);
-  color += colWhite * seamGlow * 0.85 + colGold * taijiRim * 1.05;
-  alpha = max(alpha, taijiMask * 0.88);
+  // Warm bronze-gold backlit compass ring behind trigrams (makes black-gold bars pop crisply!)
+  vec3 bandCol = mix(colInkGold, colBronze * 0.92, 0.42 + 0.35 * qi);
+  color = mix(color, bandCol, compassBand * 0.68);
+  alpha = max(alpha, compassBand * 0.68);
 
-  // Dual Coiling Dragons wrapping cleanly around the outer perimeter
+  // Central Black-Gold Taiji disk (obsidian yin + gilded antique-gold yang)
+  vec3 yinFish  = colObsidian + colInkGold * qi * 0.65;
+  vec3 yangFish = mix(colBronze, colGold, 0.66 + 0.14 * qi);
+  vec3 taijiCol = mix(yinFish, yangFish, yangHalf);
+  taijiCol = mix(taijiCol, colObsidian, eyeTop * yangHalf);
+  taijiCol += colGold * eyeTopRim * 0.85;
+  taijiCol = mix(taijiCol, colGold, eyeBot * (1.0 - yangHalf));
+  color = mix(color, taijiCol, taijiMask * 0.92);
+  color += colGold * seamGlow * 0.95 + colGold * taijiRim * 1.1;
+  alpha = max(alpha, taijiMask * 0.92);
+
+  // Dual Coiling Black-Gold Dragons wrapping cleanly around the outer perimeter
   color = mix(color, dragonsCol, dragonsAlpha);
   alpha = max(alpha, dragonsAlpha);
 
-  // Sequentially igniting & dimming Golden Bagua Trigrams + Compass Rings (blended cleanly on top so every rune shines!)
-  color += mix(colAmber, colGold, 0.65) * (ringInner * 0.85 + ringOuter * 0.95 + ringOuterGlow);
-  color += mix(colAmber, colWhite, clamp(seqBright * 0.52, 0.0, 1.0)) * trigramBar * seqBright;
+  // Gilded compass rings
+  color += mix(colAmber, colGold, 0.65) * (ringInner * 0.92 + ringOuter * 1.0 + ringOuterGlow);
+
+  // Black-Gold Trigrams: obsidian core with crisp gilded gold rim, flashing to molten gold in sequential order!
+  vec3 barCoreCol = mix(colObsidian, mix(colAmber, colGold, 0.65), ignite * 0.82);
+  vec3 barRimCol  = mix(colGold * 0.98, colWhite * 1.45, ignite);
+  color = mix(color, barCoreCol, trigramCore * 0.94);
+  color += barRimCol * trigramRim * (0.95 + ignite * 0.95);
   color += colGold * trigramHalo * seqBloom;
-  alpha = max(alpha, clamp(trigramBar * (0.55 + seqBright * 0.45) + trigramHalo * seqBloom + ringOuter * 0.82, 0.0, 0.96));
+  alpha = max(alpha, clamp(trigramOuter * 0.95 + trigramHalo * seqBloom + ringOuter * 0.85, 0.0, 0.97));
 
   // Rising golden sparks
-  color += mix(colGold, colWhite, step(0.88, sr)) * spark * 1.3;
-  alpha = max(alpha, spark * 0.85);
+  color += mix(colGold, colWhite, step(0.88, sr)) * spark * 1.2;
+  alpha = max(alpha, spark * 0.82);
 
   gl_FragColor = vec4(color, clamp(alpha, 0.0, 0.97) * edgeFade);
 }
@@ -756,7 +782,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader;
 }
 
-export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
+export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = React.memo(({
   kind,
   textureUrl,
   fallbackColor = '#38bdf8',
@@ -772,7 +798,7 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
 
     const glOpts: WebGLContextAttributes = {
       alpha: true,
-      antialias: true,
+      antialias: false,
       depth: false,
       stencil: false,
       premultipliedAlpha: false,
@@ -863,8 +889,8 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
     let elapsedSec = 0;
     let lastActiveMs = 0;
     let lastDrawMs = 0;
-    // Cap ambient shader updates to ~40 FPS (saves ~70% GPU on 120/144Hz monitors)
-    const MIN_FRAME_MS = 25;
+    // Cap ambient shader updates to ~24 FPS (cinema cadence for slow ethereal domains; cuts iGPU heat sharply)
+    const MIN_FRAME_MS = 42;
 
     const drawFrame = (tSec: number) => {
       if (disposed || gl.isContextLost()) return;
@@ -878,8 +904,8 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
 
     const syncSize = () => {
       const rect = canvas.getBoundingClientRect();
-      // Cap DPR to 1.25 for ambient WebGL backdrop (~49% fewer fragment pixels than 1.75)
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      // Soft glowing domain VFX behind sharp WebP hero: 0.85 DPR cuts fragment pixels by >50% with smooth upscale
+      const dpr = Math.min(window.devicePixelRatio || 1, 0.85);
       const w = Math.max(2, Math.round(rect.width * dpr));
       const h = Math.max(2, Math.round(rect.height * dpr));
       const resized = canvas.width !== w || canvas.height !== h;
@@ -1018,7 +1044,7 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = ({
       style={{ mixBlendMode: useNormalBlend ? 'normal' : 'screen' }}
     />
   );
-};
+});
 
 /* ============================================================================
    Shared Single-Context Offscreen WebGL Thumbnail Snapshotter
@@ -1177,7 +1203,7 @@ interface DomainThumbnailProps {
   alt: string;
 }
 
-export const DomainThumbnail: React.FC<DomainThumbnailProps> = ({
+export const DomainThumbnail: React.FC<DomainThumbnailProps> = React.memo(({
   kind,
   textureUrl,
   fallbackColor,
@@ -1216,8 +1242,9 @@ export const DomainThumbnail: React.FC<DomainThumbnailProps> = ({
     <img
       src={src}
       alt={alt}
+      decoding="async"
       className="relative z-10 w-full h-full object-contain select-none"
       style={{ mixBlendMode: useNormalBlend ? 'normal' : 'screen' }}
     />
   );
-};
+});

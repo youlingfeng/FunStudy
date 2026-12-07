@@ -211,7 +211,7 @@ const HandSocketWeapon: React.FC<{ weapon: WeaponDef; uid: string }> = ({ weapon
  * 2. Independent Outfit Model (36 skins across 6 tiers with capes, ribbons, armor pauldrons, divine wings)
  * 3. Independent Hand-Held Weapon Model anchored right inside the articulated RightHandSocket!
  */
-export const ModularHeroAvatar: React.FC<ModularHeroAvatarProps> = ({
+export const ModularHeroAvatar: React.FC<ModularHeroAvatarProps> = React.memo(({
   skin,
   weapon,
   animState = 'idle',
@@ -664,4 +664,4 @@ export const ModularHeroAvatar: React.FC<ModularHeroAvatarProps> = ({
       </g>
     </svg>
   );
-};
+});

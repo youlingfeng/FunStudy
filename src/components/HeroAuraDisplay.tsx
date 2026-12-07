@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getDomainById, type DomainDef } from '../data/domains';
-import { getHeroMountPose } from '../data/weapons';
+import { getHeroMountPose, getHeroNativeFacing } from '../data/weapons';
 import { useGameStore } from '../store/useGameStore';
 import type { FighterAnimState, PetDef, SkinDef, WeaponDef } from '../types/game';
+import { isBackdropActive, prefersReducedMotion } from '../utils/renderActivity';
 import { DomainShaderCanvas } from './DomainShaderCanvas';
 import { ModularHeroAvatar } from './ModularHeroAvatar';
+import { MountShaderOverlay } from './MountShaderOverlay';
 import { WeaponVisual } from './WeaponVisual';
 
 interface HeroAuraDisplayProps {
@@ -25,11 +27,24 @@ interface HeroAuraDisplayProps {
   forceStyle?: 'modular' | 'portrait';
   /** Set true for native left-facing Shanhaijing / Chaos Demon BOSS sprites */
   isBoss?: boolean;
+  /**
+   * When true (in battle arenas), automatically mirrors hero + underfoot mount
+   * so left fighters always face RIGHT and right fighters always face LEFT toward the enemy.
+   */
+  faceEnemy?: boolean;
   /** Overrides the equipped domain for wardrobe preview; omit to use the equipped one. */
   domain?: DomainDef | null;
+  /** Incrementing trigger keys for card-showcase animations (0 = inactive) */
+  artifactPulseKey?: number;
+  petOrbitKey?: number;
+  mountFlyInKey?: number;
+  /** Optional click-to-trigger callbacks for showcase cards */
+  onArtifactClick?: () => void;
+  onPetClick?: () => void;
+  onMountClick?: () => void;
 }
 
-export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
+export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
   skin,
   weapon = null,
   artifact = null,
@@ -44,7 +59,14 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   showArtifact = false,
   forceStyle,
   isBoss = false,
+  faceEnemy = false,
   domain,
+  artifactPulseKey = 0,
+  petOrbitKey = 0,
+  mountFlyInKey = 0,
+  onArtifactClick,
+  onPetClick,
+  onMountClick,
 }) => {
   const storeStyle = useGameStore((s) => s.avatarStyle);
   const equippedDomainId = useGameStore((s) => s.equippedDomainId);
@@ -52,35 +74,211 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
   const activeDomain = isBoss ? null : domain !== undefined ? domain : getDomainById(equippedDomainId);
   const activeStyle = isBoss ? 'portrait' : (forceStyle ?? storeStyle ?? 'portrait');
 
+  const petOrbitWrapRef = useRef<HTMLDivElement | null>(null);
+  const petSpriteFlipRef = useRef<HTMLDivElement | null>(null);
+  const heroFlyInRef = useRef<HTMLDivElement | null>(null);
+  const [artifactPulsing, setArtifactPulsing] = useState(false);
+
+  // 1) Artifact resonance tremor (short 850ms burst synced with WebGL full-card phantom)
+  useEffect(() => {
+    if (!artifactPulseKey || !showArtifact || !artifact || prefersReducedMotion()) return;
+    setArtifactPulsing(false);
+    const raf = window.requestAnimationFrame(() => setArtifactPulsing(true));
+    const timer = window.setTimeout(() => setArtifactPulsing(false), 900);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [artifactPulseKey, showArtifact, artifact]);
+
+  // 2) Pet 3D elliptical orbit around hero (direct DOM ref rAF — 0 React re-renders, 0 FPS when idle!)
+  useEffect(() => {
+    const wrap = petOrbitWrapRef.current;
+    const sprite = petSpriteFlipRef.current;
+    if (!petOrbitKey || !showPet || !pet || !wrap || prefersReducedMotion()) return;
+
+    const durationMs = 3100;
+    let rafId = 0;
+    let startTs = 0;
+    let cancelled = false;
+
+    const resetStyle = () => {
+      wrap.style.transform = '';
+      wrap.style.zIndex = '20';
+      wrap.style.filter = '';
+      if (sprite) sprite.style.transform = '';
+    };
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      if (!isBackdropActive()) {
+        resetStyle();
+        return;
+      }
+      if (!startTs) startTs = now;
+      const p = Math.min(1, (now - startTs) / durationMs);
+      // Smooth ease-in-out on orbital angle
+      const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      const theta = eased * Math.PI * 2;
+
+      // Closed elliptical orbit starting & ending at resting bottom-right (0, 0)
+      const cx = 112;
+      const dx = cx * (Math.cos(theta) - 1);
+      const dy = -56 * (1 - Math.cos(theta)) * 0.52 - 36 * Math.sin(theta);
+      // Depth z < 0 on first half (flies BEHIND hero), z > 0 on second half (sweeps IN FRONT of hero)
+      const depth = -Math.sin(theta);
+      const scale = 0.94 + depth * 0.22; // 0.72x behind -> 1.16x in front
+      const zIdx = depth < -0.04 ? 8 : 26;
+      const bright = depth < 0 ? 0.8 + (depth + 1) * 0.2 : 1.0 + depth * 0.1;
+
+      wrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      wrap.style.zIndex = String(zIdx);
+      wrap.style.filter = `brightness(${bright.toFixed(2)})`;
+
+      // Flip pet horizontally toward direction of travel (-sin(theta)), smoothly returning at end
+      if (sprite) {
+        const vx = -Math.sin(theta);
+        const flip = p > 0.94 ? 1 : vx < 0 ? -1 : 1;
+        const bankDeg = Math.max(-10, Math.min(10, -Math.cos(theta) * 7));
+        sprite.style.transform = `scaleX(${flip}) rotate(${bankDeg.toFixed(1)}deg)`;
+      }
+
+      if (p < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        resetStyle();
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      resetStyle();
+    };
+  }, [petOrbitKey, showPet, pet]);
+
+  // 3) Hero riding flying mount swooping in from far distance (direct DOM ref rAF — 0 React re-renders!)
+  useEffect(() => {
+    const el = heroFlyInRef.current;
+    if (!mountFlyInKey || !showWeapon || !weapon || isBoss || !el || prefersReducedMotion()) return;
+
+    const durationMs = 2250;
+    let rafId = 0;
+    let startTs = 0;
+    let cancelled = false;
+
+    const resetHero = () => {
+      el.style.transform = '';
+      el.style.opacity = '';
+    };
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      if (!isBackdropActive()) {
+        resetHero();
+        return;
+      }
+      if (!startTs) startTs = now;
+      const p = Math.min(1, (now - startTs) / durationMs);
+
+      if (p < 0.18) {
+        // Gentle wind-dissolve lift-off into the sky
+        const q = p / 0.18;
+        const ease = q * q;
+        el.style.opacity = String((1 - ease).toFixed(3));
+        el.style.transform = `translate3d(${(ease * 36).toFixed(1)}px, ${(-ease * 28).toFixed(1)}px, 0) scale(${(1 - ease * 0.18).toFixed(3)})`;
+      } else if (p < 0.80) {
+        // Swoop in along a curved Bezier path from far upper-right sky
+        const q = (p - 0.18) / 0.62;
+        const t = 1 - Math.pow(1 - q, 2.6);
+        const p0x = 175, p0y = -148;
+        const p1x = 32, p1y = -24;
+        const p2x = 0, p2y = 5;
+        const inv = 1 - t;
+        const x = inv * inv * p0x + 2 * inv * t * p1x + t * t * p2x;
+        const y = inv * inv * p0y + 2 * inv * t * p1y + t * t * p2y;
+        const scale = 0.16 + t * 0.90; // 0.16 -> 1.06
+        const tilt = (1 - t) * -13; // forward wind-riding pitch leveling out on arrival
+        const op = Math.min(1, q * 2.8);
+        el.style.opacity = op.toFixed(3);
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${tilt.toFixed(1)}deg)`;
+      } else {
+        // Buoyant landing settle back to idle hover
+        const q = (p - 0.80) / 0.20;
+        const ease = 1 - Math.pow(1 - q, 2);
+        const y = 5 * (1 - ease);
+        const scale = 1.06 - 0.06 * ease;
+        el.style.opacity = '1';
+        el.style.transform = `translate3d(0px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      }
+
+      if (p < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        resetHero();
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      resetHero();
+    };
+  }, [mountFlyInKey, showWeapon, weapon, isBoss]);
+
   const primary = skin.palette.primary;
   const glow = skin.palette.glow;
 
-  const heroAnimClass = isBoss ? `anim-${animState}-boss` : `anim-${animState}-${side}`;
+  // Separate motion direction (left lunges right, right lunges left) from sprite horizontal facing
+  const heroAnimClass = isBoss || side === 'right' ? `anim-${animState}-boss` : `anim-${animState}-left`;
   const petAnimClass = petDashing ? `anim-pet-dash-${side}` : `anim-pet-${side}`;
 
-  // Silhouette rim glow is now unified under Realm Domain (or demonic rim glow for BOSS)!
+  const shouldFlipSprite = isBoss
+    ? false
+    : activeStyle === 'modular'
+      ? side === 'right'
+      : faceEnemy
+        ? getHeroNativeFacing(skin.imageUrl) !== (side === 'left' ? 'right' : 'left')
+        : side === 'right';
+
+  // Single lightweight drop-shadow so Chromium/Edge never re-rasterizes 3 stacked Gaussian blurs every frame!
   const heroFilter = [
     skin.imageFilter || '',
-    `drop-shadow(0 12px 22px rgba(0,0,0,0.78))`,
-    isBoss ? `drop-shadow(0 0 14px ${glow})` : activeDomain ? activeDomain.rimGlow : '',
+    isBoss
+      ? `drop-shadow(0 0 12px ${glow})`
+      : activeDomain
+        ? `drop-shadow(0 0 12px ${activeDomain.color}99)`
+        : 'drop-shadow(0 10px 18px rgba(0,0,0,0.72))',
   ]
     .filter(Boolean)
     .join(' ');
 
   const isRidingMount = Boolean(showWeapon && weapon && !isBoss);
+  const isLivingBeastMount = Boolean(weapon?.mountVfxKind);
+  const isDragonMount = weapon?.mountVfxKind === 'dragon_gold';
+  // 九天赤炎神凰专用：前后分层，让翅膀/头部从人物身前透出，避免裙摆挡住飞行器
+  const isPhoenixMount = weapon?.id === 'fb_fenghuang';
   const mountPose = getHeroMountPose(skin.imageUrl);
+  // 全部 7 件飞行器（5 把飞剑 + 神龙 + 凤凰）贴图均默认朝右，统一按人物原生脸部朝向自动水平翻转，
+  // 保证剑尖 / 龙头 / 凤首始终与人物面朝同向（战斗时外层再统一随 faceEnemy 同步翻转）
+  const mountFlipX = getHeroNativeFacing(skin.imageUrl) === 'left';
   const nativeMountSlope = weapon?.nativeSlopeDeg ?? -19.5;
-  const baseMountSlope = mountPose.flipX ? -nativeMountSlope : nativeMountSlope;
-  // Rotate in screen space after optional horizontal flip so the blade aligns strictly with both feet!
-  const mountRotateDeg = Math.max(-18, Math.min(18, Number((mountPose.footAngleDeg - baseMountSlope).toFixed(1))));
-  const mountTransform = `translate(${mountPose.offsetX ?? 0}px, ${mountPose.offsetY ?? 0}px) rotate(${mountRotateDeg}deg) scaleX(${mountPose.flipX ? -1 : 1})`;
+  const baseMountSlope = mountFlipX ? -nativeMountSlope : nativeMountSlope;
+  // 统一绑定人物双脚坡度（footAngleDeg）：飞剑按剑身倾角差旋转（限幅 ±24°），神龙/凤凰以 0° 水平姿态对齐双脚连线（限幅 ±14°）
+  const mountRotateDeg = isLivingBeastMount
+    ? Math.max(-14, Math.min(14, Number(mountPose.footAngleDeg.toFixed(1))))
+    : Math.max(-24, Math.min(24, Number((mountPose.footAngleDeg - baseMountSlope).toFixed(1))));
+  const dragonHeadNudgeX = isDragonMount ? (mountFlipX ? -18 : 18) : 0;
+  const mountOffsetX = (mountPose.offsetX ?? 0) + dragonHeadNudgeX;
+  const mountOffsetY = (mountPose.offsetY ?? 0) + (isDragonMount ? 2 : 0);
+  const mountTransform = `translate(${mountOffsetX}px, ${mountOffsetY}px) rotate(${mountRotateDeg}deg) scaleX(${mountFlipX ? -1 : 1})`;
 
   const mountGlowFilter = weapon
-    ? weapon.tier >= 5
-      ? `drop-shadow(0 0 10px ${weapon.accentColor}) drop-shadow(0 6px 20px ${weapon.glowColor})`
-      : weapon.tier >= 3
-        ? `drop-shadow(0 0 8px ${weapon.glowColor}) drop-shadow(0 6px 14px rgba(0,0,0,0.7))`
-        : `drop-shadow(0 6px 14px rgba(0,0,0,0.75))`
+    ? weapon.tier >= 3
+      ? `drop-shadow(0 4px 12px ${weapon.glowColor})`
+      : 'drop-shadow(0 6px 12px rgba(0,0,0,0.72))'
     : undefined;
 
   return (
@@ -129,6 +327,14 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
       )}
 
       {/* ===== HERO RENDERER: MODULAR 2D PAPER-DOLL vs HD PORTRAIT ON UNDERFOOT FLYING MOUNT ===== */}
+      <div
+        ref={heroFlyInRef}
+        onClick={isRidingMount && onMountClick ? onMountClick : undefined}
+        title={isRidingMount && onMountClick ? '点击触发「御风凌空飞掠」动效' : undefined}
+        className={`relative z-10 inline-flex items-end justify-center ${
+          isRidingMount && onMountClick ? 'cursor-pointer' : ''
+        }`}
+      >
       {activeStyle === 'modular' ? (
         <div
           className={`relative z-10 ${heroAnimClass}`}
@@ -141,19 +347,21 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
               .join(' '),
           }}
         >
-          <ModularHeroAvatar
-            skin={skin}
-            weapon={weapon}
-            animState={animState}
-            className={`${sizeClass} w-auto`}
-          />
+          <div style={{ transform: shouldFlipSprite ? 'scaleX(-1)' : undefined }}>
+            <ModularHeroAvatar
+              skin={skin}
+              weapon={weapon}
+              animState={animState}
+              className={`${sizeClass} w-auto`}
+            />
+          </div>
         </div>
       ) : (
-        <div
-          className={`relative z-10 inline-flex flex-col items-center ${heroAnimClass} ${
-            isRidingMount ? 'pb-4 sm:pb-5' : ''
-          }`}
-        >
+        <div className={`relative z-10 inline-flex flex-col items-center ${heroAnimClass}`}>
+          <div
+            className={`inline-flex flex-col items-center ${isRidingMount ? 'pb-4 sm:pb-5' : ''}`}
+            style={{ transform: shouldFlipSprite ? 'scaleX(-1)' : undefined }}
+          >
           {/* Base Hero Portrait (elevated gently onto the underfoot flying mount when riding!) */}
           <div className={`relative z-10 inline-block ${isRidingMount ? '-mb-6 sm:-mb-7' : ''}`}>
             <img
@@ -163,62 +371,68 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
               style={{ filter: heroFilter }}
               className={`relative z-10 block ${sizeClass} w-auto object-contain select-none`}
             />
-
-            {/* Realm Domain: subtle alpha-masked body aura shimmer unified for all equipped domains */}
-            {activeDomain && (
-              <div
-                className="absolute inset-0 z-[11] pointer-events-none overflow-hidden anim-qinglan-absorb"
-                style={{
-                  WebkitMaskImage: `url(${skin.imageUrl})`,
-                  maskImage: `url(${skin.imageUrl})`,
-                  WebkitMaskSize: '100% 100%',
-                  maskSize: '100% 100%',
-                  WebkitMaskRepeat: 'no-repeat',
-                  maskRepeat: 'no-repeat',
-                  background: `linear-gradient(to top, ${activeDomain.color}00 5%, ${activeDomain.secondaryColor}4d 38%, ${activeDomain.color}6b 62%, transparent 88%)`,
-                }}
-              />
-            )}
           </div>
 
           {/* ===== UNDERFOOT WIND-RIDING FLYING MOUNT (脚底御风飞行器，方向自动绑定人物双脚站姿) ===== */}
           {isRidingMount && weapon && (
-            <div className="relative z-[6] -mt-4 sm:-mt-5 w-[138%] min-w-[190px] max-w-[330px] flex items-center justify-center pointer-events-none select-none anim-mount-hover">
-              {/* Soft Wind-Cloud Lift Aura beneath the flying sword */}
+            <div
+              className={`relative ${isPhoenixMount ? '' : 'z-[6]'} ${
+                isDragonMount
+                  ? '-mt-4 sm:-mt-5 w-[155%] min-w-[230px] max-w-[360px]'
+                  : isLivingBeastMount
+                    ? '-mt-9 sm:-mt-11 w-[150%] min-w-[220px] max-w-[350px]'
+                    : '-mt-4 sm:-mt-5 w-[138%] min-w-[190px] max-w-[330px]'
+              } flex items-center justify-center pointer-events-none select-none`}
+            >
+              {/* Soft Wind-Cloud Lift Aura beneath the flying sword (static radial gradient, zero blur filter) */}
               <div
-                className="absolute inset-x-4 bottom-0 h-8 rounded-full blur-xl opacity-75"
+                className="absolute inset-x-2 -bottom-2 h-10 rounded-full opacity-65"
                 style={{
                   background: `radial-gradient(ellipse at center, ${weapon.glowColor} 0%, transparent 72%)`,
                 }}
               />
-              {/* Animated Xianxia Wind Wake Streaks aligned with the hero's foot/blade angle */}
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{ transform: `rotate(${mountPose.footAngleDeg}deg)` }}
-              >
-                <span
-                  className="absolute left-[10%] bottom-1.5 h-[2px] w-14 rounded-full anim-wind-stream"
-                  style={{
-                    background: `linear-gradient(90deg, transparent, ${weapon.secondaryColor}, transparent)`,
-                    animationDelay: '0s',
-                  }}
-                />
-                <span
-                  className="absolute right-[14%] bottom-3 h-[2px] w-16 rounded-full anim-wind-stream"
-                  style={{
-                    background: `linear-gradient(90deg, transparent, ${weapon.accentColor}, transparent)`,
-                    animationDelay: '0.65s',
-                  }}
-                />
-                <span
-                  className="absolute left-[26%] -bottom-0.5 h-[2px] w-12 rounded-full anim-wind-stream"
-                  style={{
-                    background: `linear-gradient(90deg, transparent, #ffffffcc, transparent)`,
-                    animationDelay: '1.25s',
-                  }}
-                />
-              </div>
-              {weapon.imageUrl ? (
+              {weapon.imageUrl && weapon.mountVfxKind ? (
+                <>
+                  {/* 后层：完整坐骑，留在人物身后（z-6 < 人物 z-10） */}
+                  <MountShaderOverlay
+                    imageUrl={weapon.imageUrl}
+                    alt={weapon.name}
+                    vfxKind={weapon.mountVfxKind}
+                    className={`relative w-full h-28 sm:h-32 transition-transform duration-300 ${
+                      isPhoenixMount ? 'z-[6]' : 'z-10'
+                    }`}
+                    style={{
+                      filter: mountGlowFilter,
+                      transform: mountTransform,
+                    }}
+                  />
+                  {/* 凤凰专用前层：头部/前胸一侧提到人物身前，并随朝向自动切换左右渐变方向，避免硬边 */}
+                  {isPhoenixMount && (
+                    <div
+                      className="absolute inset-0 z-20 pointer-events-none"
+                      style={{
+                        WebkitMaskImage: mountFlipX
+                          ? 'linear-gradient(to left, transparent 28%, rgba(0,0,0,0.35) 40%, #000 56%)'
+                          : 'linear-gradient(to right, transparent 28%, rgba(0,0,0,0.35) 40%, #000 56%)',
+                        maskImage: mountFlipX
+                          ? 'linear-gradient(to left, transparent 28%, rgba(0,0,0,0.35) 40%, #000 56%)'
+                          : 'linear-gradient(to right, transparent 28%, rgba(0,0,0,0.35) 40%, #000 56%)',
+                      }}
+                    >
+                      <MountShaderOverlay
+                        imageUrl={weapon.imageUrl}
+                        alt={weapon.name}
+                        vfxKind={weapon.mountVfxKind}
+                        className="relative w-full h-28 sm:h-32 transition-transform duration-300"
+                        style={{
+                          filter: mountGlowFilter,
+                          transform: mountTransform,
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              ) : weapon.imageUrl ? (
                 <img
                   src={weapon.imageUrl}
                   alt={weapon.name}
@@ -236,43 +450,59 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       )}
+      </div>
 
       {/* Independent Mythic Artifact — positioned cleanly spaced at the hero's TOP-LEFT corner (人物左上角，拉开间距) */}
       {showArtifact && artifact && (
         <div
-          className="absolute z-20 -top-2 sm:-top-3 -left-16 sm:-left-20 md:-left-24 pointer-events-none anim-weapon-float"
+          onClick={onArtifactClick}
+          title={onArtifactClick ? `点击触发【${artifact.name}】震荡虚影` : undefined}
+          className={`absolute z-20 -top-2 sm:-top-3 -left-16 sm:-left-20 md:-left-24 ${
+            onArtifactClick ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
+          } anim-weapon-float`}
         >
-          <WeaponVisual weapon={artifact} compact className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
+          <div className={artifactPulsing ? 'anim-artifact-pulse' : ''}>
+            <WeaponVisual weapon={artifact} compact className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
+          </div>
         </div>
       )}
 
       {/* Floating Spirit Pet Companion — positioned cleanly spaced at the hero's BOTTOM-RIGHT corner (人物右下角，拉开间距) */}
       {showPet && pet && (
         <div
-          className="absolute z-20 bottom-3 sm:bottom-4 -right-16 sm:-right-20 md:-right-24 pointer-events-none"
+          ref={petOrbitWrapRef}
+          onClick={onPetClick}
+          title={onPetClick ? `点击触发【${pet.name}】绕身游走` : undefined}
+          style={{ zIndex: 20 }}
+          className={`absolute bottom-3 sm:bottom-4 -right-16 sm:-right-20 md:-right-24 ${
+            onPetClick ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
+          }`}
         >
-          <div
-            className="absolute -inset-2 rounded-full opacity-55"
-            style={{
-              background: `radial-gradient(circle, ${pet.vfxColor}88 0%, transparent 70%)`,
-            }}
-          />
-          <img
-            src={pet.imageUrl}
-            alt={pet.name}
-            decoding="async"
-            style={{
-              filter:
-                pet.tier >= 4
-                  ? `drop-shadow(0 0 12px ${pet.vfxColor}) drop-shadow(0 6px 14px rgba(0,0,0,0.85))`
-                  : 'drop-shadow(0 6px 14px rgba(0,0,0,0.8))',
-            }}
-            className={`relative w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 object-contain ${petAnimClass}`}
-          />
+          <div ref={petSpriteFlipRef} className="relative">
+            <div
+              className="absolute -inset-2 rounded-full opacity-55"
+              style={{
+                background: `radial-gradient(circle, ${pet.vfxColor}88 0%, transparent 70%)`,
+              }}
+            />
+            <img
+              src={pet.imageUrl}
+              alt={pet.name}
+              decoding="async"
+              style={{
+                filter:
+                  pet.tier >= 4
+                    ? `drop-shadow(0 0 10px ${pet.vfxColor})`
+                    : 'drop-shadow(0 5px 10px rgba(0,0,0,0.75))',
+              }}
+              className={`relative w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 object-contain ${petAnimClass}`}
+            />
+          </div>
         </div>
       )}
     </div>
   );
-};
+});

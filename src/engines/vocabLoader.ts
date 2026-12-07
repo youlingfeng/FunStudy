@@ -38,7 +38,7 @@ export async function loadVocabBook(bookId: CoreBookId, unit = 0): Promise<Vocab
   const finalPool = words ?? getWordsByBook(bookId);
   if (unit > 0) {
     const unitWords = finalPool.filter((w) => w.unit === unit);
-    if (unitWords.length >= 6) return unitWords;
+    if (unitWords.length > 0) return unitWords;
   }
   return finalPool;
 }

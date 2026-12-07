@@ -13,7 +13,7 @@ interface RealmConduitBarProps {
  * - 大境界采用原版精致胶囊按钮图标，小境界采用灵珠圆圈，间距宽松舒适
  * - 智能边界滚动：当境界推进接近右侧边界时，自动平滑隐藏前方境界、滑出后续境界，同时支持手动左右查看
  */
-export const RealmConduitBar: React.FC<RealmConduitBarProps> = ({ realmIndex }) => {
+export const RealmConduitBar: React.FC<RealmConduitBarProps> = React.memo(({ realmIndex }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const nodeRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -134,7 +134,7 @@ export const RealmConduitBar: React.FC<RealmConduitBarProps> = ({ realmIndex }) 
           >
             {/* ===== 3D TRANSPARENT GLASS CONDUIT PIPE (透明灵脉管道) ===== */}
             <div
-              className="absolute top-1/2 -translate-y-1/2 h-3.5 rounded-full bg-slate-900/60 border border-cyan-100/25 shadow-[inset_0_3px_6px_rgba(0,0,0,0.88),inset_0_-1px_3px_rgba(255,255,255,0.2),0_0_12px_rgba(56,189,248,0.12)] backdrop-blur-sm overflow-hidden pointer-events-none z-0"
+              className="absolute top-1/2 -translate-y-1/2 h-3.5 rounded-full bg-slate-900/80 border border-cyan-100/25 shadow-[inset_0_3px_6px_rgba(0,0,0,0.88),inset_0_-1px_3px_rgba(255,255,255,0.2)] overflow-hidden pointer-events-none z-0"
               style={{
                 left: `${pipeBounds.left}px`,
                 right: `${pipeBounds.right}px`,
@@ -255,4 +255,4 @@ export const RealmConduitBar: React.FC<RealmConduitBarProps> = ({ realmIndex }) 
       </button>
     </div>
   );
-};
+});

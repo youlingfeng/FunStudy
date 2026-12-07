@@ -22,7 +22,7 @@ export const SPIRIT_WEAPONS: WeaponDef[] = [
     accentColor: '#38bdf8',
     secondaryColor: '#e0f2fe',
     glowColor: 'rgba(56, 189, 248, 0.82)',
-    imageUrl: '/assets/mount_qinglian.png',
+    imageUrl: '/assets/mount_qinglian.webp',
     gripPivotY: 0.88,
     nativeSlopeDeg: -12.3,
   },
@@ -43,7 +43,7 @@ export const SPIRIT_WEAPONS: WeaponDef[] = [
     accentColor: '#67e8f9',
     secondaryColor: '#ffffff',
     glowColor: 'rgba(103, 232, 249, 0.88)',
-    imageUrl: '/assets/mount_taie.png',
+    imageUrl: '/assets/mount_taie.webp',
     gripPivotY: 0.85,
     nativeSlopeDeg: -24.3,
   },
@@ -64,7 +64,7 @@ export const SPIRIT_WEAPONS: WeaponDef[] = [
     accentColor: '#c084fc',
     secondaryColor: '#fef08a',
     glowColor: 'rgba(192, 132, 252, 0.95)',
-    imageUrl: '/assets/mount_ziying.png',
+    imageUrl: '/assets/mount_ziying.webp',
     gripPivotY: 0.84,
     nativeSlopeDeg: -20.8,
   },
@@ -85,7 +85,7 @@ export const SPIRIT_WEAPONS: WeaponDef[] = [
     accentColor: '#60a5fa',
     secondaryColor: '#fde047',
     glowColor: 'rgba(96, 165, 250, 0.96)',
-    imageUrl: '/assets/mount_zhuxian.png',
+    imageUrl: '/assets/mount_zhuxian.webp',
     gripPivotY: 0.8,
     nativeSlopeDeg: -20.6,
   },
@@ -106,9 +106,51 @@ export const SPIRIT_WEAPONS: WeaponDef[] = [
     accentColor: '#fde047',
     secondaryColor: '#ffffff',
     glowColor: 'rgba(253, 224, 71, 0.98)',
-    imageUrl: '/assets/mount_xuanyuan.png',
+    imageUrl: '/assets/mount_xuanyuan.webp',
     gripPivotY: 0.83,
     nativeSlopeDeg: -19.5,
+  },
+  {
+    id: 'fb_shenlong',
+    name: '九霄金龙座',
+    category: 'flying_sword',
+    visualType: 'xuanyuan_sword',
+    originMyth: '太古五爪金龙 · 御龙巡天',
+    rarity: '神品',
+    tier: 6,
+    attackBonus: 0,
+    critBonus: 0,
+    price: 1280,
+    effectName: '真龙巡天',
+    effectDesc: '纯外观神兽御风飞行器：踏五爪金龙凌空遨游，龙躯之内金光沿周身经脉缓缓游走，尽显帝皇威仪。',
+    effectType: 'chaos_cleave',
+    accentColor: '#fbbf24',
+    secondaryColor: '#fef3c7',
+    glowColor: 'rgba(251, 191, 36, 0.96)',
+    imageUrl: '/assets/mount_golden_dragon.webp',
+    nativeSlopeDeg: 0,
+    mountVfxKind: 'dragon_gold',
+  },
+  {
+    id: 'fb_fenghuang',
+    name: '九天赤炎神凰',
+    category: 'flying_sword',
+    visualType: 'xuanyuan_sword',
+    originMyth: '南明离火圣禽 · 涅槃展翼',
+    rarity: '神品',
+    tier: 6,
+    attackBonus: 0,
+    critBonus: 0,
+    price: 1280,
+    effectName: '神凰焚天',
+    effectDesc: '纯外观神兽御风飞行器：脚踏赤炎神凰展翼破云，周身羽翼与长尾之上炽烈火焰如流云奔涌不息。',
+    effectType: 'flame_nova',
+    accentColor: '#fb7185',
+    secondaryColor: '#fde047',
+    glowColor: 'rgba(249, 115, 22, 0.96)',
+    imageUrl: '/assets/mount_flame_phoenix.webp',
+    nativeSlopeDeg: 0,
+    mountVfxKind: 'phoenix_flame',
   },
 ];
 
@@ -134,7 +176,7 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
     accentColor: '#a855f7',
     secondaryColor: '#fde047',
     glowColor: 'rgba(168, 85, 247, 0.9)',
-    imageUrl: '/assets/artifacts/fb_hulu.png',
+    imageUrl: '/assets/artifacts/fb_hulu.webp',
   },
   {
     id: 'fb_bajiao',
@@ -153,7 +195,7 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
     accentColor: '#fb7185',
     secondaryColor: '#fde047',
     glowColor: 'rgba(251, 113, 133, 0.92)',
-    imageUrl: '/assets/artifacts/fb_bajiao.png',
+    imageUrl: '/assets/artifacts/fb_bajiao.webp',
   },
   {
     id: 'fb_linglong',
@@ -172,7 +214,7 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
     accentColor: '#f59e0b',
     secondaryColor: '#fef9c3',
     glowColor: 'rgba(245, 158, 11, 0.95)',
-    imageUrl: '/assets/artifacts/fb_linglong.png',
+    imageUrl: '/assets/artifacts/fb_linglong.webp',
   },
   {
     id: 'fb_fantian',
@@ -191,7 +233,7 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
     accentColor: '#e9b949',
     secondaryColor: '#fff1c9',
     glowColor: 'rgba(240, 178, 62, 0.92)',
-    imageUrl: '/assets/artifacts/fb_fantian.png',
+    imageUrl: '/assets/artifacts/fb_fantian.webp',
   },
   {
     id: 'fb_donghuang',
@@ -210,7 +252,7 @@ export const MYTHIC_ARTIFACTS: WeaponDef[] = [
     accentColor: '#fbbf24',
     secondaryColor: '#fef08a',
     glowColor: 'rgba(251, 191, 36, 1)',
-    imageUrl: '/assets/artifacts/fb_donghuang.png',
+    imageUrl: '/assets/artifacts/fb_donghuang.webp',
   },
 ];
 
@@ -224,58 +266,117 @@ export const WEAPONS: WeaponDef[] = [...SPIRIT_WEAPONS, ...MYTHIC_ARTIFACTS];
  */
 export const HERO_MOUNT_POSES: Record<string, HeroMountPose> = {
   // ===== 林清风 (青云灵剑宗) =====
-  '/assets/hero_lin_t1.png': { footAngleDeg: -9, flipX: false },
-  '/assets/hero_lin_t2.png': { footAngleDeg: 9, flipX: true, offsetY: -3 },
-  '/assets/hero_lin_t3.png': { footAngleDeg: 10, flipX: true },
-  '/assets/hero_lin_t4.png': { footAngleDeg: -12, flipX: false },
-  '/assets/hero_lin_t5.png': { footAngleDeg: -12, flipX: false },
-  '/assets/hero_lin_t6.png': { footAngleDeg: 11, flipX: true },
+  '/assets/hero_lin_t1.webp': { footAngleDeg: -9, flipX: false },
+  '/assets/hero_lin_t2.webp': { footAngleDeg: 9, flipX: true, offsetY: -3 },
+  '/assets/hero_lin_t3.webp': { footAngleDeg: 10, flipX: true },
+  '/assets/hero_lin_t4.webp': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_lin_t5.webp': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_lin_t6.webp': { footAngleDeg: 11, flipX: true },
 
   // ===== 苏红袖 (焚天红莲阁) =====
-  '/assets/hero_su_t1.png': { footAngleDeg: -6, flipX: false },
-  '/assets/hero_su_t2.png': { footAngleDeg: -8, flipX: false, offsetY: -6 },
-  '/assets/hero_su_t3.png': { footAngleDeg: -5, flipX: false },
-  '/assets/hero_su_t4.png': { footAngleDeg: -6, flipX: false },
-  '/assets/hero_su_t5.png': { footAngleDeg: -10, flipX: false },
-  '/assets/hero_su_t6.png': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_su_t1.webp': { footAngleDeg: -6, flipX: false },
+  '/assets/hero_su_t2.webp': { footAngleDeg: -8, flipX: false, offsetY: -6 },
+  '/assets/hero_su_t3.webp': { footAngleDeg: -5, flipX: false },
+  '/assets/hero_su_t4.webp': { footAngleDeg: -6, flipX: false },
+  '/assets/hero_su_t5.webp': { footAngleDeg: -10, flipX: false },
+  '/assets/hero_su_t6.webp': { footAngleDeg: -12, flipX: false },
 
   // ===== 墨渊 (幽冥镇魔司) =====
-  '/assets/hero_mo_default.png': { footAngleDeg: -10, flipX: false },
-  '/assets/hero_mo_t2.png': { footAngleDeg: 12, flipX: true },
-  '/assets/hero_mo_t3.png': { footAngleDeg: 11, flipX: true },
-  '/assets/hero_mo_t4.png': { footAngleDeg: 8, flipX: true },
-  '/assets/hero_mo_celestial.png': { footAngleDeg: -10, flipX: false },
-  '/assets/hero_mo_t6.png': { footAngleDeg: -5, flipX: false },
+  '/assets/hero_mo_default.webp': { footAngleDeg: -10, flipX: false },
+  '/assets/hero_mo_t2.webp': { footAngleDeg: 12, flipX: true },
+  '/assets/hero_mo_t3.webp': { footAngleDeg: 11, flipX: true },
+  '/assets/hero_mo_t4.webp': { footAngleDeg: 8, flipX: true },
+  '/assets/hero_mo_celestial.webp': { footAngleDeg: -10, flipX: false },
+  '/assets/hero_mo_t6.webp': { footAngleDeg: -5, flipX: false },
 
   // ===== 顾长生 (书山墨海阁) =====
-  '/assets/hero_gu_default.png': { footAngleDeg: -12, flipX: false },
-  '/assets/hero_gu_t2.png': { footAngleDeg: -4, flipX: false },
-  '/assets/hero_gu_t3.png': { footAngleDeg: 13, flipX: true },
-  '/assets/hero_gu_t4.png': { footAngleDeg: 12, flipX: true },
-  '/assets/hero_gu_ink.png': { footAngleDeg: 8, flipX: true },
-  '/assets/hero_gu_t6.png': { footAngleDeg: -11, flipX: false },
+  '/assets/hero_gu_default.webp': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_gu_t2.webp': { footAngleDeg: -4, flipX: false },
+  '/assets/hero_gu_t3.webp': { footAngleDeg: 13, flipX: true },
+  '/assets/hero_gu_t4.webp': { footAngleDeg: 12, flipX: true },
+  '/assets/hero_gu_ink.webp': { footAngleDeg: 8, flipX: true },
+  '/assets/hero_gu_t6.webp': { footAngleDeg: -11, flipX: false },
 
   // ===== 云汐 (百花药王谷) =====
-  '/assets/hero_yun_default.png': { footAngleDeg: 14, flipX: true },
-  '/assets/hero_yun_t2.png': { footAngleDeg: -14, flipX: false },
-  '/assets/hero_yun_t3.png': { footAngleDeg: -10, flipX: false },
-  '/assets/hero_yun_t4.png': { footAngleDeg: -8, flipX: false },
-  '/assets/hero_yun_t5.png': { footAngleDeg: 12, flipX: true },
-  '/assets/hero_yun_t6.png': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_yun_default.webp': { footAngleDeg: 14, flipX: true },
+  '/assets/hero_yun_t2.webp': { footAngleDeg: -14, flipX: false },
+  '/assets/hero_yun_t3.webp': { footAngleDeg: -10, flipX: false },
+  '/assets/hero_yun_t4.webp': { footAngleDeg: -8, flipX: false },
+  '/assets/hero_yun_t5.webp': { footAngleDeg: 12, flipX: true },
+  '/assets/hero_yun_t6.webp': { footAngleDeg: -12, flipX: false },
 
   // ===== 铁玄 (神机天工门) =====
-  '/assets/hero_tie_default.png': { footAngleDeg: -10, flipX: false },
-  '/assets/hero_tie_t2.png': { footAngleDeg: 12, flipX: true },
-  '/assets/hero_tie_t3.png': { footAngleDeg: -12, flipX: false },
-  '/assets/hero_tie_t4.png': { footAngleDeg: 7, flipX: true },
-  '/assets/hero_tie_thunder.png': { footAngleDeg: -7, flipX: false },
-  '/assets/hero_tie_t6.png': { footAngleDeg: 11, flipX: true },
+  '/assets/hero_tie_default.webp': { footAngleDeg: -10, flipX: false },
+  '/assets/hero_tie_t2.webp': { footAngleDeg: 12, flipX: true },
+  '/assets/hero_tie_t3.webp': { footAngleDeg: -12, flipX: false },
+  '/assets/hero_tie_t4.webp': { footAngleDeg: 7, flipX: true },
+  '/assets/hero_tie_thunder.webp': { footAngleDeg: -7, flipX: false },
+  '/assets/hero_tie_t6.webp': { footAngleDeg: 11, flipX: true },
 };
 
 const DEFAULT_HERO_MOUNT_POSE: HeroMountPose = { footAngleDeg: -10, flipX: false };
 
 export function getHeroMountPose(imageUrl: string): HeroMountPose {
   return HERO_MOUNT_POSES[imageUrl] ?? DEFAULT_HERO_MOUNT_POSE;
+}
+
+/**
+ * Visually verified native facing direction ('left' | 'right') of all 36 hero portraits.
+ * Used in battle arenas (`faceEnemy`) so left-side fighters always face RIGHT toward the enemy
+ * and right-side fighters always face LEFT toward the enemy, flipping hero + underfoot mount together!
+ */
+export const HERO_NATIVE_FACING: Record<string, 'left' | 'right'> = {
+  // ===== 林清风 =====
+  '/assets/hero_lin_t1.webp': 'right',
+  '/assets/hero_lin_t2.webp': 'left',
+  '/assets/hero_lin_t3.webp': 'right',
+  '/assets/hero_lin_t4.webp': 'right',
+  '/assets/hero_lin_t5.webp': 'right',
+  '/assets/hero_lin_t6.webp': 'right',
+
+  // ===== 苏红袖 =====
+  '/assets/hero_su_t1.webp': 'right',
+  '/assets/hero_su_t2.webp': 'right',
+  '/assets/hero_su_t3.webp': 'right',
+  '/assets/hero_su_t4.webp': 'right',
+  '/assets/hero_su_t5.webp': 'left',
+  '/assets/hero_su_t6.webp': 'left',
+
+  // ===== 墨尘 =====
+  '/assets/hero_mo_default.webp': 'right',
+  '/assets/hero_mo_t2.webp': 'left',
+  '/assets/hero_mo_t3.webp': 'left',
+  '/assets/hero_mo_t4.webp': 'left',
+  '/assets/hero_mo_celestial.webp': 'right',
+  '/assets/hero_mo_t6.webp': 'right',
+
+  // ===== 顾长歌 =====
+  '/assets/hero_gu_default.webp': 'right',
+  '/assets/hero_gu_t2.webp': 'right',
+  '/assets/hero_gu_ink.webp': 'right',
+  '/assets/hero_gu_t4.webp': 'right',
+  '/assets/hero_gu_t3.webp': 'left',
+  '/assets/hero_gu_t6.webp': 'right',
+
+  // ===== 云霓裳 =====
+  '/assets/hero_yun_default.webp': 'right',
+  '/assets/hero_yun_t2.webp': 'left',
+  '/assets/hero_yun_t3.webp': 'left',
+  '/assets/hero_yun_t4.webp': 'right',
+  '/assets/hero_yun_t5.webp': 'right',
+  '/assets/hero_yun_t6.webp': 'left',
+
+  // ===== 铁战 =====
+  '/assets/hero_tie_default.webp': 'right',
+  '/assets/hero_tie_t2.webp': 'right',
+  '/assets/hero_tie_t3.webp': 'right',
+  '/assets/hero_tie_t4.webp': 'left',
+  '/assets/hero_tie_thunder.webp': 'right',
+  '/assets/hero_tie_t6.webp': 'right',
+};
+
+export function getHeroNativeFacing(imageUrl: string): 'left' | 'right' {
+  return HERO_NATIVE_FACING[imageUrl] ?? 'right';
 }
 
 // Graceful legacy ID mapping for existing saved profiles

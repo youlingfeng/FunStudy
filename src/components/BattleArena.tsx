@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Delete,
   Flame,
@@ -15,6 +16,7 @@ import { ARENAS, getRealmByIndex, REALM_STAGES, XINMO_ARENA } from '../data/real
 import { XINMO_PHANTOM_NAME, XINMO_PHANTOM_SKIN } from '../data/xinmoPhantom';
 import { DemonTrialIntro, DEMON_TRIAL_ART } from './DemonTrialIntro';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
+import { RoundTimerDisplay } from './RoundTimerDisplay';
 import {
   applyDamageWithShield,
   buildAiOpponent,
@@ -104,7 +106,30 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     clearMathStage,
     applyMatchRewards,
     incrementGuestAnswered,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      playerName: s.playerName,
+      realmIndex: s.realmIndex,
+      selectedUnit: s.selectedUnit,
+      questionPreference: s.questionPreference,
+      equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
+      equippedWeaponId: s.equippedWeaponId,
+      equippedArtifactId: s.equippedArtifactId,
+      equippedPetId: s.equippedPetId,
+      p2CharacterId: s.p2CharacterId,
+      muted: s.muted,
+      toggleMute: s.toggleMute,
+      mathCampaign: s.mathCampaign,
+      recordWrongWord: s.recordWrongWord,
+      recordDemonTrialCorrect: s.recordDemonTrialCorrect,
+      saveCampaignCheckpoint: s.saveCampaignCheckpoint,
+      clearCampaignUnit: s.clearCampaignUnit,
+      clearMathStage: s.clearMathStage,
+      applyMatchRewards: s.applyMatchRewards,
+      incrementGuestAnswered: s.incrementGuestAnswered,
+    }))
+  );
 
   const currentMathStage = mathCampaign?.[mathGradeId]?.unlockedStage ?? 1;
 
@@ -213,12 +238,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     wrongIncluded: number;
   } | null>(null);
 
-  // Primary Math single-player stage state (15 questions per stage, 100% clears stage & unlocks 应劫而升)
+  // Primary Math single-player stage state (15 questions per stage, 0-error required to clear stage & unlock 应劫而升)
   const mathCampaignRef = useRef<{
     stage: number;
     total: number;
     current: number;
   } | null>(null);
+  const mathRetryQuestionsRef = useRef<BattleQuestion[]>([]);
+  const mathWrongQuestionsRef = useRef<BattleQuestion[]>([]);
   const [mathCampaignProgress, setMathCampaignProgress] = useState<{
     stage: number;
     current: number;
@@ -251,7 +278,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [question, setQuestion] = useState<BattleQuestion | null>(null);
   const [phase, setPhase] = useState<'answering' | 'resolving' | 'ended'>('answering');
   const [roundDurationMs, setRoundDurationMs] = useState(CHOICE_ROUND_SECONDS * 1000);
-  const [timeLeftMs, setTimeLeftMs] = useState(CHOICE_ROUND_SECONDS * 1000);
   const [p1Ans, setP1Ans] = useState<PlayerAnswer | null>(null);
   const [p2Ans, setP2Ans] = useState<PlayerAnswer | null>(null);
   const [bannerText, setBannerText] = useState<string>('正在展开词卷...');
@@ -462,13 +488,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         return;
       }
 
-      // 2. Primary Math Single-Player Campaign (15 questions per stage against escalating Shanhaijing BOSS!)
+      // 2. Primary Math Single-Player Campaign (15 questions per stage, or wrong-question retry round!)
       if (subjectId === 'math' && bookId !== 'wrong_words') {
         providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
         if (mode === 'ai') {
-          const totalQ = 15;
-          mathCampaignRef.current = { stage: currentMathStage, total: totalQ, current: 0 };
-          setMathCampaignProgress({ stage: currentMathStage, current: 0, total: totalQ });
+          const retryQs = campaignConfig?.retryMathQuestions ?? [];
+          mathRetryQuestionsRef.current = retryQs.length > 0 ? [...retryQs] : [];
+          mathWrongQuestionsRef.current = [];
+          const stageNum = retryQs.length > 0 && campaignConfig ? campaignConfig.unit : currentMathStage;
+          const totalQ = retryQs.length > 0 ? retryQs.length : 15;
+          mathCampaignRef.current = { stage: stageNum, total: totalQ, current: 0 };
+          setMathCampaignProgress({ stage: stageNum, current: 0, total: totalQ });
           setP2State({
             hp: totalQ * 20,
             maxHp: totalQ * 20,
@@ -482,20 +512,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         return;
       }
 
-      // 3. English Unit Campaign (1 unit = 1 stage, 100% accuracy to clear, resume on fail!)
+      // 3. English Unit Campaign (1 unit = 1 stage; 0 mistakes clears immediately, 1~3 mistakes requires wrong-word retry!)
       if (campaignConfig && mode === 'ai' && subjectId === 'english') {
         const fullBook = await loadVocabBook(campaignConfig.bookId, 0);
         if (cancelled) return;
-        let unitWords = fullBook.filter((w) => w.unit === campaignConfig.unit);
-        if (unitWords.length === 0) {
-          const sIdx = (campaignConfig.unit - 1) * 50;
-          unitWords = fullBook.slice(sIdx, sIdx + 50);
-          if (unitWords.length === 0) unitWords = fullBook;
+        let unitWords: VocabWord[];
+        if (campaignConfig.retryWrongWords && campaignConfig.retryWrongWords.length > 0) {
+          unitWords = [...campaignConfig.retryWrongWords];
+        } else {
+          unitWords = fullBook.filter((w) => w.unit === campaignConfig.unit);
+          if (unitWords.length === 0) {
+            const sIdx = (campaignConfig.unit - 1) * 50;
+            unitWords = fullBook.slice(sIdx, sIdx + 50);
+            if (unitWords.length === 0) unitWords = fullBook;
+          }
         }
-        const safeStart = Math.min(
-          Math.max(0, campaignConfig.startIndex),
-          Math.max(0, unitWords.length - 1)
-        );
+        const safeStart = campaignConfig.retryWrongWords?.length
+          ? 0
+          : Math.min(Math.max(0, campaignConfig.startIndex), Math.max(0, unitWords.length - 1));
         campaignWordsRef.current = unitWords;
         campaignFullPoolRef.current = fullBook;
         campaignIndexRef.current = safeStart;
@@ -621,10 +655,18 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (mathCampaignRef.current) {
           setMathCampaignProgress({ ...mathCampaignRef.current });
         }
-        q = provider.generateQuestion(
-          usedWordIdsRef.current,
-          shouldSpell ? executeMode : undefined
-        );
+        if (mathCampaignRef.current && mathRetryQuestionsRef.current.length > 0) {
+          const rIdx = Math.min(
+            mathCampaignRef.current.current,
+            mathRetryQuestionsRef.current.length - 1
+          );
+          q = mathRetryQuestionsRef.current[rIdx];
+        } else {
+          q = provider.generateQuestion(
+            usedWordIdsRef.current,
+            shouldSpell ? executeMode : undefined
+          );
+        }
       }
       const isExecute = q.mode === 'spell_execute' || q.mode === 'math_execute';
       const baseSec =
@@ -637,7 +679,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       setQuestion(q);
       setPhase('answering');
       setRoundDurationMs(durMs);
-      setTimeLeftMs(durMs);
       setP1Ans(null);
       setP2Ans(null);
       setSpellTyped([]);
@@ -810,6 +851,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             campaignTargetP1Hp = Math.max(50, (CAMPAIGN_MAX_WRONG - wrongNow) * 50);
           }
         } else if (mathCampaignRef.current) {
+          if (!mathWrongQuestionsRef.current.some((wq) => wq.id === q.id)) {
+            mathWrongQuestionsRef.current.push(q);
+          }
           if (wrongNow >= CAMPAIGN_MAX_WRONG) {
             campaignTargetP1Hp = 0;
             campaignInstantFail = true;
@@ -858,26 +902,52 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
         const isWin = winner === 'p1';
         let campaignInfo: MatchSummary['campaignInfo'] = undefined;
-        if (campaignConfig && campaignWordsRef.current.length > 0) {
+        let stageNeedsWrongRetry = false;
+        if (campaignConfig && subjectId === 'english' && campaignWordsRef.current.length > 0) {
           const totalW = campaignWordsRef.current.length;
           if (isWin) {
-            const { nextUnlocked, isFirstClear } = clearCampaignUnit(
-              campaignConfig.bookId,
-              campaignConfig.unit,
-              campaignConfig.maxUnits
-            );
-            campaignInfo = {
-              subjectId: 'english',
-              bookId: campaignConfig.bookId,
-              unit: campaignConfig.unit,
-              maxUnits: campaignConfig.maxUnits,
-              totalWords: totalW,
-              cleared: true,
-              unlockedTribulation: isFirstClear,
-              nextUnitUnlocked:
-                campaignConfig.unit < campaignConfig.maxUnits ? nextUnlocked : undefined,
-              bossName: p2Profile.boss?.name,
-            };
+            const remainingWrong = [...statsRef.current.wrongWordsThisMatch];
+            if (remainingWrong.length > 0) {
+              // 本轮虽未触发 4 错失败，但仍有错题：不通关，保存待清错题并要求复闯清剿！
+              stageNeedsWrongRetry = true;
+              saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+                resumeIndex: 0,
+                failedWord: remainingWrong[0].word,
+                failedMeaning: remainingWrong[0].meaning,
+                totalWords: remainingWrong.length,
+                retryWrongWords: remainingWrong,
+              });
+              campaignInfo = {
+                subjectId: 'english',
+                bookId: campaignConfig.bookId,
+                unit: campaignConfig.unit,
+                maxUnits: campaignConfig.maxUnits,
+                totalWords: totalW,
+                cleared: false,
+                needsWrongRetry: true,
+                pendingWrongCount: remainingWrong.length,
+                retryWrongWords: remainingWrong,
+                bossName: p2Profile.boss?.name,
+              };
+            } else {
+              const { nextUnlocked, isFirstClear } = clearCampaignUnit(
+                campaignConfig.bookId,
+                campaignConfig.unit,
+                campaignConfig.maxUnits
+              );
+              campaignInfo = {
+                subjectId: 'english',
+                bookId: campaignConfig.bookId,
+                unit: campaignConfig.unit,
+                maxUnits: campaignConfig.maxUnits,
+                totalWords: totalW,
+                cleared: true,
+                unlockedTribulation: isFirstClear,
+                nextUnitUnlocked:
+                  campaignConfig.unit < campaignConfig.maxUnits ? nextUnlocked : undefined,
+                bossName: p2Profile.boss?.name,
+              };
+            }
           } else {
             const cp = campaignFailRef.current ?? {
               resumeIndex: campaignIndexRef.current,
@@ -901,19 +971,38 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         } else if (mathCampaignRef.current && mode === 'ai') {
           const mc = mathCampaignRef.current;
           if (isWin) {
-            const { nextUnlocked, isFirstClear } = clearMathStage(mathGradeId, mc.stage, 10);
-            campaignInfo = {
-              subjectId: 'math',
-              bookId: 'primary',
-              mathGradeId,
-              unit: mc.stage,
-              maxUnits: 10,
-              totalWords: mc.total,
-              cleared: true,
-              unlockedTribulation: isFirstClear,
-              nextUnitUnlocked: mc.stage < 10 ? nextUnlocked : undefined,
-              bossName: p2Profile.boss?.name,
-            };
+            const remainingWrongQs = [...mathWrongQuestionsRef.current];
+            if (remainingWrongQs.length > 0) {
+              // 小学数学闯关同理：有错题须复闯把错题全部答对才能正式通关！
+              stageNeedsWrongRetry = true;
+              campaignInfo = {
+                subjectId: 'math',
+                bookId: 'primary',
+                mathGradeId,
+                unit: mc.stage,
+                maxUnits: 10,
+                totalWords: mc.total,
+                cleared: false,
+                needsWrongRetry: true,
+                pendingWrongCount: remainingWrongQs.length,
+                retryMathQuestions: remainingWrongQs,
+                bossName: p2Profile.boss?.name,
+              };
+            } else {
+              const { nextUnlocked, isFirstClear } = clearMathStage(mathGradeId, mc.stage, 10);
+              campaignInfo = {
+                subjectId: 'math',
+                bookId: 'primary',
+                mathGradeId,
+                unit: mc.stage,
+                maxUnits: 10,
+                totalWords: mc.total,
+                cleared: true,
+                unlockedTribulation: isFirstClear,
+                nextUnitUnlocked: mc.stage < 10 ? nextUnlocked : undefined,
+                bossName: p2Profile.boss?.name,
+              };
+            }
           } else {
             campaignInfo = {
               subjectId: 'math',
@@ -928,9 +1017,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
         }
 
+        const effectiveWin = isWin && !stageNeedsWrongRetry;
         const beforeRealm = getRealmByIndex(useGameStore.getState().realmIndex);
-        // Winning awards ONLY Spirit Stones (NO EXP); losing awards 0 stones!
-        const baseStones = !isWin
+        // Winning awards ONLY Spirit Stones (NO EXP); losing or incomplete wrong-retry awards 0 stones!
+        const baseStones = !effectiveWin
           ? 0
           : mode === 'local_pvp'
             ? 30
@@ -944,7 +1034,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           mode === 'local_pvp'
             ? { brokeThroughTo: undefined, failCountAfter: 0, cooldownUntil: null }
             : applyMatchRewards({
-                won: isWin,
+                won: effectiveWin,
                 stonesGained: baseStones,
                 maxCombo: statsRef.current.p1MaxCombo,
                 isTribulation: mode === 'tribulation',
@@ -1350,36 +1440,40 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       executeRoundResolution(question, p1Ans, resolvedP2);
       return;
     }
-    if (p1Ans && p2Ans) {
-      executeRoundResolution(question, p1Ans, p2Ans);
+    if (p1Ans?.isCorrect || p2Ans?.isCorrect || (p1Ans && p2Ans)) {
+      const resolvedP1: PlayerAnswer = p1Ans ?? {
+        optionIndex: null,
+        elapsedMs: roundDurationMs,
+        isCorrect: false,
+      };
+      const resolvedP2: PlayerAnswer = p2Ans ?? {
+        optionIndex: null,
+        elapsedMs: roundDurationMs,
+        isCorrect: false,
+      };
+      executeRoundResolution(question, resolvedP1, resolvedP2);
     }
   }, [executeRoundResolution, p1Ans, p2Ans, p2Profile.isAi, phase, question, roundDurationMs]);
 
-  // Countdown timer
+  // Single one-shot timeout for round expiration (UI countdown is isolated inside RoundTimerDisplay)
   useEffect(() => {
     if (phase !== 'answering' || !question) return;
-    const interval = window.setInterval(() => {
-      const elapsed = Date.now() - roundStartRef.current;
-      const remain = Math.max(0, roundDurationMs - elapsed);
-      setTimeLeftMs(remain);
-      if (remain <= 0) {
-        window.clearInterval(interval);
-        const finalP1: PlayerAnswer = p1AnsRef.current ?? {
-          optionIndex: null,
-          elapsedMs: roundDurationMs,
-          isCorrect: false,
-        };
-        const finalP2: PlayerAnswer = p2AnsRef.current ?? {
-          optionIndex: null,
-          elapsedMs: roundDurationMs,
-          isCorrect: false,
-        };
-        setP1Ans(finalP1);
-        setP2Ans(finalP2);
-        executeRoundResolution(question, finalP1, finalP2);
-      }
-    }, 50);
-    return () => window.clearInterval(interval);
+    const timeoutId = window.setTimeout(() => {
+      const finalP1: PlayerAnswer = p1AnsRef.current ?? {
+        optionIndex: null,
+        elapsedMs: roundDurationMs,
+        isCorrect: false,
+      };
+      const finalP2: PlayerAnswer = p2AnsRef.current ?? {
+        optionIndex: null,
+        elapsedMs: roundDurationMs,
+        isCorrect: false,
+      };
+      setP1Ans(finalP1);
+      setP2Ans(finalP2);
+      executeRoundResolution(question, finalP1, finalP2);
+    }, roundDurationMs);
+    return () => window.clearTimeout(timeoutId);
   }, [executeRoundResolution, phase, question, roundDurationMs]);
 
   const handleP1Pick = useCallback(
@@ -1698,7 +1792,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     }
   }, [campaignConfig, handleP1Pick, isLocalDev, mode, phase, question, submitMathExecute, submitSpelling]);
 
-  const timerRatio = timeLeftMs / roundDurationMs;
   const p2DisplayName =
     phantomShown && mode === 'tribulation' ? XINMO_PHANTOM_NAME : p2Profile.displayName;
   const p2Skin = phantomShown && mode === 'tribulation' ? XINMO_PHANTOM_SKIN : p2Profile.skin;
@@ -1809,10 +1902,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-amber-400/40 text-xs font-serif-sc font-bold text-amber-300 shadow whitespace-nowrap">
                 {mode === 'tribulation' && tribulationProgress
                   ? `⚡ 应劫而升 · ${tribulationProgress.current + 1}/${tribulationProgress.total} 题${tribulationProgress.wrongIncluded > 0 ? `（含${tribulationProgress.wrongIncluded}错题）` : ''}`
-                  : campaignConfig && campaignProgress
-                    ? `第 ${campaignConfig.unit} 关 · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                  : campaignConfig && subjectId === 'english' && campaignProgress
+                    ? `第 ${campaignConfig.unit} 关${campaignConfig.retryWrongWords?.length ? ' · 错题清剿' : ''} · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
                     : mathCampaignProgress
-                      ? `第 ${mathCampaignProgress.stage} 关 · ${mathCampaignProgress.current + 1}/${mathCampaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                      ? `第 ${mathCampaignProgress.stage} 关${campaignConfig?.retryMathQuestions?.length ? ' · 错题清剿' : ''} · ${mathCampaignProgress.current + 1}/${mathCampaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
                       : `第 ${roundNum} 回合`}
               </div>
               <button
@@ -1823,23 +1916,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <LogOut className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div
-              className={`text-2xl font-mono font-black tracking-tight ${
-                timeLeftMs <= 3000 && phase === 'answering'
-                  ? 'text-rose-400 animate-pulse'
-                  : 'text-cyan-200'
-              }`}
-            >
-              {(timeLeftMs / 1000).toFixed(1)}s
-            </div>
-            <div className="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden mt-0.5">
-              <div
-                className={`h-full transition-all duration-75 ${
-                  timerRatio < 0.3 ? 'bg-rose-500' : 'bg-gradient-to-r from-cyan-400 to-amber-300'
-                }`}
-                style={{ width: `${timerRatio * 100}%` }}
-              />
-            </div>
+            <RoundTimerDisplay
+              active={phase === 'answering' && Boolean(question)}
+              durationMs={roundDurationMs}
+              roundKey={question?.id ?? roundNum}
+            />
           </div>
 
           {/* RIGHT FIGHTER HUD */}
@@ -2079,6 +2160,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               artifact={p1Profile.artifact}
               showArtifact={Boolean(p1Profile.artifact)}
               side="left"
+              faceEnemy
               animState={p1Anim}
               sizeClass="h-44 sm:h-56 md:h-68"
               shieldActive={p1State.shield > 0}
@@ -2105,6 +2187,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               artifact={p2Profile.artifact}
               showArtifact={Boolean(p2Profile.artifact)}
               side="right"
+              faceEnemy
               isBoss={Boolean(p2Profile.boss)}
               animState={p2Anim}
               sizeClass={

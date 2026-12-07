@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
@@ -34,7 +35,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     exportCloudProfile,
     setAuthSession,
     logoutAuth,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      authToken: s.authToken,
+      authUser: s.authUser,
+      exportCloudProfile: s.exportCloudProfile,
+      setAuthSession: s.setAuthSession,
+      logoutAuth: s.logoutAuth,
+    }))
+  );
 
   const [tab, setTab] = useState<'login' | 'register'>(
     initialInviteCode || guestLimitReached ? 'register' : 'login'
@@ -57,7 +66,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const res = await apiClient.register({
           username,
           password,
-          inviteCode: inviteCode.trim() || undefined,
+          inviteCode: inviteCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || undefined,
           initialProfile: exportCloudProfile(),
         });
         setAuthSession(res.token, res.user, res.profile);
@@ -269,7 +278,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </label>
                     <input
                       value={inviteCode}
-                      onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      onBlur={(e) =>
+                        setInviteCode(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8))
+                      }
                       placeholder="例如：XJ8K2M（可留空）"
                       maxLength={8}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 focus:border-amber-300 text-sm font-mono uppercase tracking-widest text-amber-200 outline-none"

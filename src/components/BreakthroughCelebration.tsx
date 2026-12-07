@@ -51,7 +51,7 @@ export function preloadBreakthroughArt(characterId: string) {
 const BarStat: React.FC<{
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value: React.ReactNode;
   tone: string;
   className?: string;
 }> = ({ icon, label, value, tone, className = '' }) => (
@@ -88,9 +88,9 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
 
   /** false = 第一幕（纯画面 + 境界名），true = 第二幕（数据条淡入） */
   const [showDetail, setShowDetail] = useState(false);
-  const [progressPct, setProgressPct] = useState(8);
-  const [stonesVal, setStonesVal] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(3);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const stonesValueRef = useRef<HTMLSpanElement | null>(null);
 
   // 破境后不再进战报：数据条停留几秒自动回主页
   const continueRef = useRef(onContinue);
@@ -114,7 +114,7 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
     return () => window.clearTimeout(timer);
   }, [artUrl]);
 
-  // 第二幕：数据条出现后再跑数字
+  // 第二幕：数据条出现后再跑数字（直接更新 DOM ref，0 次 React 重渲染）
   useEffect(() => {
     if (!showDetail) return;
     const start = performance.now();
@@ -123,8 +123,12 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / dur);
       const eased = 1 - Math.pow(1 - t, 3);
-      setProgressPct(Math.round(8 + 92 * eased));
-      setStonesVal(Math.round(info.bonusStones * eased));
+      if (progressBarRef.current) {
+        progressBarRef.current.style.width = `${Math.round(8 + 92 * eased)}%`;
+      }
+      if (stonesValueRef.current) {
+        stonesValueRef.current.textContent = `+${Math.round(info.bonusStones * eased)} 灵石`;
+      }
       if (t < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
@@ -274,8 +278,9 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
                 <div className="mt-2 flex min-w-0 items-center gap-2.5">
                   <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full border border-white/10 bg-slate-900/90 md:max-w-[280px]">
                     <div
+                      ref={progressBarRef}
                       className="h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 shadow-[0_0_12px_rgba(253,224,71,0.8)]"
-                      style={{ width: `${progressPct}%` }}
+                      style={{ width: '8%' }}
                     />
                   </div>
                   <span className="whitespace-nowrap font-mono text-[11px] text-purple-200/90 md:text-xs">
@@ -295,7 +300,7 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
                 <BarStat
                   icon={<Coins className="h-3.5 w-3.5 text-amber-400" />}
                   label="破境赏赐"
-                  value={`+${stonesVal} 灵石`}
+                  value={<span ref={stonesValueRef}>+0 灵石</span>}
                   tone="text-amber-300"
                 />
                 <BarStat

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flame, LogOut, Sparkles, Swords, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
 import { ARENAS, getRealmByIndex } from '../data/realms';
@@ -93,7 +94,22 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     muted,
     toggleMute,
     recordWrongWord,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      playerName: s.playerName,
+      realmIndex: s.realmIndex,
+      selectedUnit: s.selectedUnit,
+      equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
+      equippedWeaponId: s.equippedWeaponId,
+      equippedArtifactId: s.equippedArtifactId,
+      equippedPetId: s.equippedPetId,
+      p2CharacterId: s.p2CharacterId,
+      muted: s.muted,
+      toggleMute: s.toggleMute,
+      recordWrongWord: s.recordWrongWord,
+    }))
+  );
 
   // Dynamic fair HP & Attack based on chosen Question Count (N)
   const baseDamage = 20;
@@ -721,6 +737,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
               artifact={p1Artifact}
               showArtifact={Boolean(p1Artifact)}
               side="left"
+              faceEnemy
               animState={p1Anim}
               sizeClass="h-40 sm:h-48 md:h-56"
               pet={p1Pet}
@@ -740,6 +757,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
               artifact={p2Artifact}
               showArtifact={Boolean(p2Artifact)}
               side="right"
+              faceEnemy
               animState={p2Anim}
               sizeClass="h-40 sm:h-48 md:h-56"
               pet={p2Pet}

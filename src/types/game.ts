@@ -212,6 +212,8 @@ export interface WeaponDef {
   gripPivotY?: number;
   /** Measured native blade-spine angle in degrees (negative = hilt bottom-left, tip top-right ↗) */
   nativeSlopeDeg?: number;
+  /** Optional real-time WebGL living shader overlay for mythic beast flying mounts */
+  mountVfxKind?: 'dragon_gold' | 'phoenix_flame';
 }
 
 export interface PetDef {
@@ -313,6 +315,8 @@ export interface EnglishCampaignCheckpoint {
   failedWord: string;
   failedMeaning: string;
   totalWords: number;
+  /** Non-empty when player finished the unit with 1~3 mistakes and must clear these remaining wrong words to pass */
+  retryWrongWords?: VocabWord[];
 }
 
 export interface EnglishCampaignBookProgress {
@@ -329,6 +333,10 @@ export interface CampaignStageConfig {
   unit: number;
   startIndex: number;
   maxUnits: number;
+  /** Remaining wrong English words to clear before the unit counts as passed */
+  retryWrongWords?: VocabWord[];
+  /** Remaining wrong Math questions to clear before the stage counts as passed */
+  retryMathQuestions?: BattleQuestion[];
 }
 
 export interface MatchSummary {
@@ -356,6 +364,11 @@ export interface MatchSummary {
     maxUnits: number;
     totalWords: number;
     cleared: boolean;
+    /** True when player finished all questions with 1~3 errors (not failed, must clear wrong questions to pass) */
+    needsWrongRetry?: boolean;
+    pendingWrongCount?: number;
+    retryWrongWords?: VocabWord[];
+    retryMathQuestions?: BattleQuestion[];
     unlockedTribulation?: boolean;
     nextUnitUnlocked?: number;
     resumeIndex?: number;

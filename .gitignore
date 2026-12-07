@@ -11,6 +11,9 @@ server/data/
 .env.*
 !.env.example
 
+# Local-only original PNG artwork archive (production uses public/assets/*.webp)
+assets_originals/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*

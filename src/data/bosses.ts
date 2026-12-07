@@ -13,7 +13,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《山海经 · 南山经》',
     lore: '鹿吴之山有兽焉，其状如雕而有角，其音如婴儿之音，是食人。',
     difficultyLabel: '一阶 · 山野妖魔',
-    imageUrl: '/assets/boss_gudiao.png',
+    imageUrl: '/assets/boss_gudiao.webp',
     palette: {
       primary: '#2dd4bf',
       secondary: '#99f6e4',
@@ -30,7 +30,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《山海经 · 西山经》',
     lore: '小次之山有兽焉，其状如猿而白首赤足，名曰朱厌，见则大兵。',
     difficultyLabel: '二阶 · 烽火妖王',
-    imageUrl: '/assets/boss_zhuyan.png',
+    imageUrl: '/assets/boss_zhuyan.webp',
     palette: {
       primary: '#fb923c',
       secondary: '#fef08a',
@@ -47,7 +47,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《淮南子 · 本经训》',
     lore: '凶水之中生九婴，能喷水吐火，九首齐鸣则山崩川沸。',
     difficultyLabel: '三阶 · 水火大妖',
-    imageUrl: '/assets/boss_jiuying.png',
+    imageUrl: '/assets/boss_jiuying.webp',
     palette: {
       primary: '#38bdf8',
       secondary: '#fb7185',
@@ -64,7 +64,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《山海经 · 海内北经》',
     lore: '状如虎，有翼，乘风驭雷而行，毁信恶忠，凶威撼动九州。',
     difficultyLabel: '四阶 · 上古四凶',
-    imageUrl: '/assets/boss_qiongqi.png',
+    imageUrl: '/assets/boss_qiongqi.webp',
     palette: {
       primary: '#c084fc',
       secondary: '#f43f5e',
@@ -81,7 +81,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《山海经 · 北山经》',
     lore: '钩吾之山其状如羊身人面，目在腋下，虎齿人爪，贪噬天地灵机。',
     difficultyLabel: '五阶 · 灭世凶煞',
-    imageUrl: '/assets/boss_taotie.png',
+    imageUrl: '/assets/boss_taotie.webp',
     palette: {
       primary: '#a855f7',
       secondary: '#fbbf24',
@@ -98,7 +98,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《神异经 · 西荒经》',
     lore: '西方荒中有兽，人面虎足猪口牙，尾长丈八尺，搅乱荒中不可驯服。',
     difficultyLabel: '六阶 · 绝域凶尊',
-    imageUrl: '/assets/boss_taowu.png',
+    imageUrl: '/assets/boss_taowu.webp',
     palette: {
       primary: '#ef4444',
       secondary: '#fbbf24',
@@ -115,7 +115,7 @@ export const DEMON_BOSSES: DemonBossDef[] = [
     source: '《山海经 · 西次三经》',
     lore: '天山之神鸟，六足四翼浑敦无面目，掌太古混沌虚空雷煞，唯至圣词剑可破！',
     difficultyLabel: '七阶 · 太古混沌',
-    imageUrl: '/assets/boss_hundun.png',
+    imageUrl: '/assets/boss_hundun.webp',
     palette: {
       primary: '#fde047',
       secondary: '#c084fc',

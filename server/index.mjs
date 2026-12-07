@@ -131,19 +131,61 @@ function defaultProfile(username) {
 
 // ===== VOCABULARY LOADER FOR SERVER-AUTHORITATIVE ONLINE PK =====
 const vocabPools = { primary: [], middle: [], high: [] };
+const vocabMaxUnits = { primary: 14, middle: 39, high: 74 };
 for (const bookId of ['primary', 'middle', 'high']) {
   const filePath = path.join(VOCAB_DIR, `${bookId}.json`);
   if (fs.existsSync(filePath)) {
     try {
       vocabPools[bookId] = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const maxU = vocabPools[bookId].reduce((acc, w) => Math.max(acc, Number(w.unit) || 1), 1);
+      vocabMaxUnits[bookId] = maxU;
     } catch {
       vocabPools[bookId] = [];
     }
   }
 }
 console.log(
-  `[Server] Loaded K-12 vocab pools: primary=${vocabPools.primary.length}, middle=${vocabPools.middle.length}, high=${vocabPools.high.length}`
+  `[Server] Loaded K-12 vocab pools: primary=${vocabPools.primary.length} (${vocabMaxUnits.primary}u), middle=${vocabPools.middle.length} (${vocabMaxUnits.middle}u), high=${vocabPools.high.length} (${vocabMaxUnits.high}u)`
 );
+
+const ALLOWED_QUESTION_COUNTS = [10, 15, 20, 30];
+const BOOK_LABELS = { primary: '小学英语', middle: '初中英语', high: '高中英语' };
+const MATH_LABELS = { math_low: '数学低段', math_mid: '数学中段', math_high: '数学高段' };
+
+function normalizeOnlineRule(raw = {}) {
+  const subjectId = raw.subjectId === 'math' ? 'math' : 'english';
+  const bookId = vocabPools[raw.bookId]?.length ? raw.bookId : 'primary';
+  const mathGradeId = ['math_low', 'math_mid', 'math_high'].includes(raw.mathGradeId)
+    ? raw.mathGradeId
+    : 'math_low';
+  const maxUnitsForBook = vocabMaxUnits[bookId] || 14;
+  const unitScope = ['cumulative', 'single', 'all'].includes(raw.unitScope)
+    ? raw.unitScope
+    : 'cumulative';
+  const parsedMaxUnit = Math.floor(Number(raw.maxUnit) || maxUnitsForBook);
+  const maxUnit =
+    unitScope === 'all'
+      ? maxUnitsForBook
+      : Math.max(1, Math.min(maxUnitsForBook, parsedMaxUnit));
+  const parsedCount = Math.floor(Number(raw.questionCount) || 10);
+  const questionCount = ALLOWED_QUESTION_COUNTS.includes(parsedCount) ? parsedCount : 10;
+  return { subjectId, bookId, mathGradeId, unitScope, maxUnit, questionCount };
+}
+
+function formatOnlineRuleLabel(rule) {
+  const maxUnitsForBook = vocabMaxUnits[rule.bookId] || 14;
+  if (rule.subjectId === 'math') {
+    return `${MATH_LABELS[rule.mathGradeId] || '小学数学'} · ${rule.questionCount}题`;
+  }
+  const bookName = BOOK_LABELS[rule.bookId] || '小学英语';
+  let scopeText = '全卷随机';
+  if (rule.unitScope === 'single') {
+    scopeText = `第${rule.maxUnit}单元`;
+  } else if (rule.unitScope === 'cumulative' && rule.maxUnit < maxUnitsForBook) {
+    scopeText = rule.maxUnit === 1 ? '第1单元' : `1~${rule.maxUnit}单元`;
+  }
+  return `${bookName} · ${scopeText} · ${rule.questionCount}题`;
+}
 
 // ===== FAIR COSMETIC-ONLY COMBAT CONFIG (NO REALM/GEAR/CHAR ATK OR HP BONUSES!) =====
 const CHAR_STATS = {
@@ -331,11 +373,27 @@ function drawOnlineMathQuestion(gradeId) {
   };
 }
 
-function drawOnlineQuestion(bookId, usedIds, subjectId = 'english', mathGradeId = 'math_low') {
+function drawOnlineQuestion(
+  bookId,
+  usedIds,
+  subjectId = 'english',
+  mathGradeId = 'math_low',
+  unitScope = 'all',
+  maxUnit = 999
+) {
   if (subjectId === 'math') {
     return drawOnlineMathQuestion(mathGradeId);
   }
-  const pool = vocabPools[bookId]?.length ? vocabPools[bookId] : vocabPools.primary;
+  const fullPool = vocabPools[bookId]?.length ? vocabPools[bookId] : vocabPools.primary;
+  let pool = fullPool;
+  if (unitScope === 'single') {
+    const filtered = fullPool.filter((w) => (Number(w.unit) || 1) === maxUnit);
+    if (filtered.length > 0) pool = filtered;
+  } else if (unitScope === 'cumulative') {
+    const filtered = fullPool.filter((w) => (Number(w.unit) || 1) <= maxUnit);
+    if (filtered.length > 0) pool = filtered;
+  }
+
   let candidates = pool.filter((w) => !usedIds.has(w.id));
   if (candidates.length === 0) {
     usedIds.clear();
@@ -345,8 +403,10 @@ function drawOnlineQuestion(bookId, usedIds, subjectId = 'english', mathGradeId 
   usedIds.add(target.id);
 
   const mode = Math.random() < 0.72 ? 'en_to_zh' : 'zh_to_en';
-  const samePos = pool.filter((w) => w.id !== target.id && w.pos === target.pos && w.meaning !== target.meaning);
-  const others = pool.filter((w) => w.id !== target.id && w.meaning !== target.meaning);
+  const samePos = fullPool.filter(
+    (w) => w.id !== target.id && w.pos === target.pos && w.meaning !== target.meaning
+  );
+  const others = fullPool.filter((w) => w.id !== target.id && w.meaning !== target.meaning);
   const distractors = [];
   const usedMean = new Set([target.meaning]);
   for (const src of [samePos, others]) {
@@ -653,7 +713,7 @@ const server = http.createServer(async (req, res) => {
         const ext = path.extname(filePath).toLowerCase();
         const contentType = MIME_TYPES[ext] || 'application/octet-stream';
         const isHtml = ext === '.html';
-        const isHashedAsset = safeRel.startsWith('assets/index-');
+        const isHashedAsset = /^assets\/.+-[A-Za-z0-9_-]{8}\.(js|css)$/.test(safeRel);
         const cacheControl = isHtml
           ? 'no-cache'
           : isHashedAsset
@@ -687,10 +747,11 @@ const io = new SocketIOServer(server, {
 });
 
 const rooms = new Map(); // roomCode -> RoomState
-let matchQueue = []; // Array<{ socketId, bookId, arenaId, player }>
+let matchQueue = []; // Array<{ socketId, subjectId, bookId, mathGradeId, unitScope, maxUnit, questionCount, arenaId, player, enqueuedAt }>
 
-function buildRoomPlayer(socketId, info) {
+function buildRoomPlayer(socketId, info, questionCount = 10) {
   const stats = computeStats(info.realmIndex, info.characterId, info.weaponId, info.artifactId);
+  const maxHp = Math.max(100, (Number(questionCount) || 10) * 20);
   return {
     socketId,
     displayName: info.displayName || '青云道友',
@@ -700,8 +761,8 @@ function buildRoomPlayer(socketId, info) {
     artifactId: info.artifactId || null,
     petId: info.petId || null,
     realmIndex: Number(info.realmIndex) || 0,
-    maxHp: stats.maxHp,
-    hp: stats.maxHp,
+    maxHp,
+    hp: maxHp,
     mp: 0,
     shield: 0,
     combo: 0,
@@ -738,7 +799,13 @@ function serializeRoom(room) {
 
   return {
     roomCode: room.roomCode,
+    subjectId: room.subjectId,
     bookId: room.bookId,
+    mathGradeId: room.mathGradeId,
+    unitScope: room.unitScope,
+    maxUnit: room.maxUnit,
+    questionCount: room.questionCount,
+    ruleLabel: formatOnlineRuleLabel(room),
     arenaId: room.arenaId,
     status: room.status,
     roundNum: room.roundNum,
@@ -750,7 +817,14 @@ function serializeRoom(room) {
 function startOnlineRound(room) {
   if (!room || room.status !== 'playing') return;
   room.roundNum += 1;
-  const q = drawOnlineQuestion(room.bookId, room.usedIds, room.subjectId, room.mathGradeId);
+  const q = drawOnlineQuestion(
+    room.bookId,
+    room.usedIds,
+    room.subjectId,
+    room.mathGradeId,
+    room.unitScope,
+    room.maxUnit
+  );
   room.currentQuestion = q;
   room.roundStartAt = Date.now();
   room.answers = { p1: null, p2: null };
@@ -848,10 +922,14 @@ function resolveOnlineRound(room) {
   const q = room.currentQuestion;
   room.currentQuestion = null;
 
-  const a1 = room.answers.p1 || { optionIndex: null, elapsedMs: 10000, isCorrect: false };
-  const a2 = room.answers.p2 || { optionIndex: null, elapsedMs: 10000, isCorrect: false };
+  const rawP1 = room.answers.p1;
+  const rawP2 = room.answers.p2;
+  const p1Interrupted = !rawP1 && Boolean(rawP2?.isCorrect);
+  const p2Interrupted = !rawP2 && Boolean(rawP1?.isCorrect);
+  const a1 = rawP1 || { optionIndex: null, elapsedMs: 10000, isCorrect: false, interrupted: p1Interrupted };
+  const a2 = rawP2 || { optionIndex: null, elapsedMs: 10000, isCorrect: false, interrupted: p2Interrupted };
 
-  // Track stats
+  // Track stats (a player interrupted by opponent's faster correct strike is NOT penalized as wrong)
   for (const [player, ans] of [
     [room.p1, a1],
     [room.p2, a2],
@@ -861,6 +939,8 @@ function resolveOnlineRound(room) {
       if (player.fastestMs === null || ans.elapsedMs < player.fastestMs) {
         player.fastestMs = ans.elapsedMs;
       }
+    } else if (ans.interrupted) {
+      player.combo = 0;
     } else {
       player.wrong += 1;
       player.combo = 0;
@@ -885,10 +965,14 @@ function resolveOnlineRound(room) {
     }
   } else if (a1.isCorrect) {
     actions.push(makeOnlineStrike('p1', room.p1, a1.elapsedMs, false));
-    bannerText = `${room.p1.displayName} 洞悉真意，一剑破敌！`;
+    bannerText = p2Interrupted
+      ? `${room.p1.displayName} 抢先破招，即刻出剑！(${(a1.elapsedMs / 1000).toFixed(2)}s)`
+      : `${room.p1.displayName} 洞悉真意，一剑破敌！`;
   } else if (a2.isCorrect) {
     actions.push(makeOnlineStrike('p2', room.p2, a2.elapsedMs, false));
-    bannerText = `${room.p2.displayName} 洞悉真意，灵诀破敌！`;
+    bannerText = p1Interrupted
+      ? `${room.p2.displayName} 抢先破招，即刻出剑！(${(a2.elapsedMs / 1000).toFixed(2)}s)`
+      : `${room.p2.displayName} 洞悉真意，灵诀破敌！`;
   }
 
   const appliedActions = [];
@@ -910,9 +994,24 @@ function resolveOnlineRound(room) {
     room: serializeRoom(room),
   });
 
-  if (room.p1.hp <= 0 || room.p2.hp <= 0) {
+  const someoneKo = room.p1.hp <= 0 || room.p2.hp <= 0;
+  const reachedMaxRounds = room.roundNum >= (room.questionCount || 10);
+  if (someoneKo || reachedMaxRounds) {
     room.status = 'ended';
-    const winner = room.p2.hp <= 0 ? 'p1' : 'p2';
+    let winner = 'p1';
+    if (room.p2.hp <= 0 && room.p1.hp > 0) {
+      winner = 'p1';
+    } else if (room.p1.hp <= 0 && room.p2.hp > 0) {
+      winner = 'p2';
+    } else if (room.p1.hp !== room.p2.hp) {
+      winner = room.p1.hp > room.p2.hp ? 'p1' : 'p2';
+    } else if (room.p1.correct !== room.p2.correct) {
+      winner = room.p1.correct > room.p2.correct ? 'p1' : 'p2';
+    } else {
+      const t1 = room.p1.fastestMs ?? 999999;
+      const t2 = room.p2.fastestMs ?? 999999;
+      winner = t1 <= t2 ? 'p1' : 'p2';
+    }
     setTimeout(() => {
       io.to(room.roomCode).emit('room:match_over', {
         winner,
@@ -961,21 +1060,136 @@ function cleanupSocketFromRooms(socketId) {
   }
 }
 
+function isSameLevelQueueEntry(a, b) {
+  if (a.subjectId !== b.subjectId) return false;
+  if (a.subjectId === 'math') return a.mathGradeId === b.mathGradeId;
+  return a.bookId === b.bookId;
+}
+
+function computeIntersectionRule(a, b) {
+  const questionCount = Math.min(a.questionCount, b.questionCount);
+  if (a.subjectId === 'math') {
+    return {
+      subjectId: 'math',
+      bookId: a.bookId,
+      mathGradeId: a.mathGradeId,
+      unitScope: 'all',
+      maxUnit: 1,
+      questionCount,
+    };
+  }
+  const maxUnitsForBook = vocabMaxUnits[a.bookId] || 14;
+  if (a.unitScope === 'single' && b.unitScope === 'single' && a.maxUnit === b.maxUnit) {
+    return {
+      subjectId: 'english',
+      bookId: a.bookId,
+      mathGradeId: a.mathGradeId,
+      unitScope: 'single',
+      maxUnit: a.maxUnit,
+      questionCount,
+    };
+  }
+  const limitA = a.unitScope === 'all' ? maxUnitsForBook : a.maxUnit;
+  const limitB = b.unitScope === 'all' ? maxUnitsForBook : b.maxUnit;
+  const effectiveMaxUnit = Math.max(1, Math.min(limitA, limitB));
+  return {
+    subjectId: 'english',
+    bookId: a.bookId,
+    mathGradeId: a.mathGradeId,
+    unitScope: effectiveMaxUnit >= maxUnitsForBook ? 'all' : 'cumulative',
+    maxUnit: effectiveMaxUnit,
+    questionCount,
+  };
+}
+
+function pairMatchedPlayers(peer, current) {
+  const peerSocket = io.sockets.sockets.get(peer.socketId);
+  const currentSocket = io.sockets.sockets.get(current.socketId);
+  if (!peerSocket || !currentSocket) return null;
+
+  let roomCode = generateCode(6);
+  while (rooms.has(roomCode)) roomCode = generateCode(6);
+
+  const mergedRule = computeIntersectionRule(peer, current);
+  const room = {
+    roomCode,
+    ...mergedRule,
+    arenaId: peer.arenaId || current.arenaId || 'qingyun',
+    status: 'playing',
+    roundNum: 0,
+    p1: buildRoomPlayer(peer.socketId, peer.player || {}, mergedRule.questionCount),
+    p2: buildRoomPlayer(current.socketId, current.player || {}, mergedRule.questionCount),
+    usedIds: new Set(),
+    currentQuestion: null,
+    roundStartAt: 0,
+    answers: { p1: null, p2: null },
+    roundTimer: null,
+    nextRoundTimer: null,
+  };
+  rooms.set(roomCode, room);
+  peerSocket.join(roomCode);
+  currentSocket.join(roomCode);
+
+  const ser = serializeRoom(room);
+  peerSocket.emit('match:found', { roomCode, seat: 'p1', room: ser });
+  currentSocket.emit('match:found', { roomCode, seat: 'p2', room: ser });
+  setTimeout(() => startOnlineRound(room), 1200);
+  return room;
+}
+
+// Relax questionCount matching after 5s wait (still strictly same subject + level, with fair unit intersection)
+setInterval(() => {
+  if (matchQueue.length < 2) return;
+  const now = Date.now();
+  let matchedAny = true;
+  while (matchedAny && matchQueue.length >= 2) {
+    matchedAny = false;
+    for (let i = 0; i < matchQueue.length; i++) {
+      const a = matchQueue[i];
+      if (!io.sockets.sockets.get(a.socketId)) {
+        matchQueue.splice(i, 1);
+        matchedAny = true;
+        break;
+      }
+      if (now - a.enqueuedAt < 5000) continue;
+      const j = matchQueue.findIndex(
+        (b, idx) => idx !== i && b.socketId !== a.socketId && isSameLevelQueueEntry(a, b)
+      );
+      if (j !== -1) {
+        const firstIdx = Math.max(i, j);
+        const secondIdx = Math.min(i, j);
+        const entry1 = matchQueue.splice(firstIdx, 1)[0];
+        const entry2 = matchQueue.splice(secondIdx, 1)[0];
+        pairMatchedPlayers(entry2, entry1);
+        matchedAny = true;
+        break;
+      }
+    }
+  }
+}, 1500);
+
 io.on('connection', (socket) => {
-  socket.on('room:create', ({ subjectId, bookId, mathGradeId, arenaId, player }, cb) => {
+  socket.on('room:create', ({ subjectId, bookId, mathGradeId, unitScope, maxUnit, questionCount, arenaId, player }, cb) => {
     cleanupSocketFromRooms(socket.id);
     let roomCode = generateCode(6);
     while (rooms.has(roomCode)) roomCode = generateCode(6);
 
+    const rule = normalizeOnlineRule({
+      subjectId,
+      bookId,
+      mathGradeId,
+      unitScope,
+      maxUnit,
+      questionCount,
+    });
+
     const room = {
       roomCode,
-      subjectId: subjectId === 'math' ? 'math' : 'english',
-      bookId: vocabPools[bookId]?.length ? bookId : 'primary',
-      mathGradeId: mathGradeId || 'math_low',
+      ...rule,
       arenaId: arenaId || 'qingyun',
       status: 'waiting',
       roundNum: 0,
-      p1: buildRoomPlayer(socket.id, player || {}),
+      p1: buildRoomPlayer(socket.id, player || {}, rule.questionCount),
       p2: null,
       usedIds: new Set(),
       currentQuestion: null,
@@ -1003,7 +1217,7 @@ io.on('connection', (socket) => {
       return cb?.({ ok: false, error: '你已在此房间中' });
     }
 
-    room.p2 = buildRoomPlayer(socket.id, player || {});
+    room.p2 = buildRoomPlayer(socket.id, player || {}, room.questionCount);
     room.status = 'playing';
     socket.join(code);
 
@@ -1013,68 +1227,56 @@ io.on('connection', (socket) => {
     setTimeout(() => startOnlineRound(room), 1200);
   });
 
-  socket.on('match:queue', ({ subjectId, bookId, mathGradeId, arenaId, player }, cb) => {
+  socket.on('match:queue', ({ subjectId, bookId, mathGradeId, unitScope, maxUnit, questionCount, arenaId, player }, cb) => {
     cleanupSocketFromRooms(socket.id);
-    const subj = subjectId === 'math' ? 'math' : 'english';
-    const book = vocabPools[bookId]?.length ? bookId : 'primary';
+    const rule = normalizeOnlineRule({
+      subjectId,
+      bookId,
+      mathGradeId,
+      unitScope,
+      maxUnit,
+      questionCount,
+    });
+    const entry = {
+      socketId: socket.id,
+      ...rule,
+      arenaId: arenaId || 'qingyun',
+      player: player || {},
+      enqueuedAt: Date.now(),
+    };
 
-    // Look for an opponent in queue (prefer same subject & book)
+    // Prune disconnected sockets first
+    matchQueue = matchQueue.filter((m) => Boolean(io.sockets.sockets.get(m.socketId)));
+
+    // 1. Prefer same subject + same level + same questionCount
     let idx = matchQueue.findIndex(
-      (m) => m.subjectId === subj && m.bookId === book && m.socketId !== socket.id
+      (m) =>
+        m.socketId !== socket.id &&
+        isSameLevelQueueEntry(m, entry) &&
+        m.questionCount === entry.questionCount
     );
+    // 2. Fallback: same subject + same level if peer has waited >= 5s (takes min questionCount)
     if (idx === -1) {
-      idx = matchQueue.findIndex((m) => m.subjectId === subj && m.socketId !== socket.id);
-    }
-    if (idx === -1) {
-      idx = matchQueue.findIndex((m) => m.socketId !== socket.id);
+      const now = Date.now();
+      idx = matchQueue.findIndex(
+        (m) =>
+          m.socketId !== socket.id &&
+          isSameLevelQueueEntry(m, entry) &&
+          now - m.enqueuedAt >= 5000
+      );
     }
 
     if (idx !== -1) {
       const peer = matchQueue.splice(idx, 1)[0];
-      const peerSocket = io.sockets.sockets.get(peer.socketId);
-      if (peerSocket) {
-        let roomCode = generateCode(6);
-        while (rooms.has(roomCode)) roomCode = generateCode(6);
-
-        const room = {
-          roomCode,
-          subjectId: peer.subjectId || subj,
-          bookId: peer.bookId,
-          mathGradeId: peer.mathGradeId || mathGradeId || 'math_low',
-          arenaId: peer.arenaId || arenaId || 'qingyun',
-          status: 'playing',
-          roundNum: 0,
-          p1: buildRoomPlayer(peer.socketId, peer.player),
-          p2: buildRoomPlayer(socket.id, player || {}),
-          usedIds: new Set(),
-          currentQuestion: null,
-          roundStartAt: 0,
-          answers: { p1: null, p2: null },
-          roundTimer: null,
-          nextRoundTimer: null,
-        };
-        rooms.set(roomCode, room);
-        peerSocket.join(roomCode);
-        socket.join(roomCode);
-
-        const ser = serializeRoom(room);
-        peerSocket.emit('match:found', { roomCode, seat: 'p1', room: ser });
-        socket.emit('match:found', { roomCode, seat: 'p2', room: ser });
-        cb?.({ ok: true, matched: true, roomCode });
-        setTimeout(() => startOnlineRound(room), 1200);
+      const room = pairMatchedPlayers(peer, entry);
+      if (room) {
+        cb?.({ ok: true, matched: true, roomCode: room.roomCode, room: serializeRoom(room) });
         return;
       }
     }
 
-    matchQueue.push({
-      socketId: socket.id,
-      subjectId: subj,
-      bookId: book,
-      mathGradeId: mathGradeId || 'math_low',
-      arenaId: arenaId || 'qingyun',
-      player,
-    });
-    cb?.({ ok: true, matched: false, queued: true });
+    matchQueue.push(entry);
+    cb?.({ ok: true, matched: false, queued: true, ruleLabel: formatOnlineRuleLabel(rule) });
   });
 
   socket.on('match:cancel', () => {
@@ -1092,6 +1294,12 @@ io.on('connection', (socket) => {
     const elapsedMs = Date.now() - room.roundStartAt;
     const isCorrect = optionIndex === room.currentQuestion.correctIndex;
     room.answers[seat] = { optionIndex, elapsedMs, isCorrect };
+
+    // Instant attack: as soon as either player answers correctly, launch the strike immediately (zero waiting!)
+    if (isCorrect) {
+      resolveOnlineRound(room);
+      return;
+    }
 
     socket.to(room.roomCode).emit('room:opponent_locked', { seat });
 
