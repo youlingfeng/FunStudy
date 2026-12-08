@@ -41,12 +41,15 @@ if (!TOKEN_SECRET) {
 }
 
 // ===== SQLITE DATABASE =====
+const ADMIN_USERNAMES = new Set(['游凌枫']);
 const db = new DatabaseSync(path.join(DATA_DIR, 'funstudy.sqlite'));
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     username TEXT UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    status TEXT NOT NULL DEFAULT 'active',
     invite_code TEXT UNIQUE NOT NULL,
     invited_by TEXT,
     invited_count INTEGER NOT NULL DEFAULT 0,
@@ -55,6 +58,25 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
 `);
+
+function ensureUserSchemaAndAdmins() {
+  const cols = db
+    .prepare('PRAGMA table_info(users)')
+    .all()
+    .map((c) => c.name);
+  if (!cols.includes('role')) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+  }
+  if (!cols.includes('status')) {
+    db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+  }
+  for (const adminName of ADMIN_USERNAMES) {
+    db.prepare("UPDATE users SET role = 'admin', status = 'active' WHERE username = ?").run(
+      adminName
+    );
+  }
+}
+ensureUserSchemaAndAdmins();
 
 // ===== CRYPTO & TOKEN HELPERS =====
 function hashPassword(password) {
@@ -487,6 +509,72 @@ function getAuthUserFromReq(req) {
   return row || null;
 }
 
+function formatAuthUser(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role === 'admin' ? 'admin' : 'user',
+    status: row.status === 'banned' ? 'banned' : 'active',
+    inviteCode: row.invite_code,
+    invitedCount: Number(row.invited_count) || 0,
+    invitedBy: row.invited_by || null,
+  };
+}
+
+function formatAdminUserRecord(row) {
+  let p = {};
+  try {
+    p = JSON.parse(row.profile_json || '{}') || {};
+  } catch {
+    p = {};
+  }
+  const equippedCharacterId = p.equippedCharacterId || 'lin_qingfeng';
+  return {
+    id: row.id,
+    username: row.username,
+    role: row.role === 'admin' ? 'admin' : 'user',
+    status: row.status === 'banned' ? 'banned' : 'active',
+    isCoreAdmin: ADMIN_USERNAMES.has(row.username),
+    inviteCode: row.invite_code,
+    invitedBy: row.invited_by || null,
+    invitedCount: Number(row.invited_count) || 0,
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+    playerName: p.playerName || row.username,
+    realmIndex: Math.max(0, Math.min(70, Number(p.realmIndex) || 0)),
+    spiritStones: Math.max(0, Number(p.spiritStones) || 0),
+    totalWins: Math.max(0, Number(p.totalWins) || 0),
+    totalMatches: Math.max(0, Number(p.totalMatches) || 0),
+    bestCombo: Math.max(0, Number(p.bestCombo) || 0),
+    pendingTribulations: Math.max(0, Number(p.pendingTribulations) || 0),
+    tribulationFailCount: Math.max(0, Number(p.tribulationFailCount) || 0),
+    tribulationCooldownUntil: p.tribulationCooldownUntil ?? null,
+    wrongWordsCount:
+      p.wrongWords && typeof p.wrongWords === 'object' ? Object.keys(p.wrongWords).length : 0,
+    ownedCharactersCount: Array.isArray(p.ownedCharacters) ? p.ownedCharacters.length : 0,
+    ownedSkinsCount: Array.isArray(p.ownedSkins) ? p.ownedSkins.length : 0,
+    equippedCharacterId,
+    equippedSkinId: p.equippedSkins?.[equippedCharacterId] || 'lin_t1',
+  };
+}
+
+function requireAdmin(req, res) {
+  const row = getAuthUserFromReq(req);
+  if (!row) {
+    sendJson(res, 401, { error: '未登录或会话已过期' });
+    return null;
+  }
+  if (row.status === 'banned') {
+    sendJson(res, 403, { error: '该账号已被仙门封禁，请联系管理员' });
+    return null;
+  }
+  if (row.role !== 'admin') {
+    sendJson(res, 403, { error: '权限不足：仅仙门管理员可访问' });
+    return null;
+  }
+  return row;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
   const pathname = url.pathname;
@@ -564,13 +652,15 @@ const server = http.createServer(async (req, res) => {
       }
 
       const now = Date.now();
+      const initialRole = ADMIN_USERNAMES.has(username) ? 'admin' : 'user';
       db.prepare(
-        `INSERT INTO users (id, username, password_hash, invite_code, invited_by, invited_count, profile_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`
+        `INSERT INTO users (id, username, password_hash, role, status, invite_code, invited_by, invited_count, profile_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'active', ?, ?, 0, ?, ?, ?)`
       ).run(
         userId,
         username,
         hashPassword(password),
+        initialRole,
         myInviteCode,
         inviterRow ? inviterRow.username : null,
         JSON.stringify(baseProf),
@@ -597,6 +687,8 @@ const server = http.createServer(async (req, res) => {
         user: {
           id: userId,
           username,
+          role: initialRole,
+          status: 'active',
           inviteCode: myInviteCode,
           invitedCount: 0,
           invitedBy: inviterRow ? inviterRow.username : null,
@@ -615,17 +707,14 @@ const server = http.createServer(async (req, res) => {
       if (!row || !verifyPassword(password, row.password_hash)) {
         return sendJson(res, 401, { error: '用户名或密码错误' });
       }
+      if (row.status === 'banned') {
+        return sendJson(res, 403, { error: '该账号已被仙门封禁，请联系管理员' });
+      }
 
       const token = signToken({ userId: row.id, username: row.username });
       return sendJson(res, 200, {
         token,
-        user: {
-          id: row.id,
-          username: row.username,
-          inviteCode: row.invite_code,
-          invitedCount: row.invited_count,
-          invitedBy: row.invited_by,
-        },
+        user: formatAuthUser(row),
         profile: JSON.parse(row.profile_json),
       });
     }
@@ -633,14 +722,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/profile') {
       const row = getAuthUserFromReq(req);
       if (!row) return sendJson(res, 401, { error: '未登录或会话已过期' });
+      if (row.status === 'banned') {
+        return sendJson(res, 403, { error: '该账号已被仙门封禁，请联系管理员' });
+      }
       return sendJson(res, 200, {
-        user: {
-          id: row.id,
-          username: row.username,
-          inviteCode: row.invite_code,
-          invitedCount: row.invited_count,
-          invitedBy: row.invited_by,
-        },
+        user: formatAuthUser(row),
         profile: JSON.parse(row.profile_json),
       });
     }
@@ -648,6 +734,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'PUT' && pathname === '/api/profile/sync') {
       const row = getAuthUserFromReq(req);
       if (!row) return sendJson(res, 401, { error: '未登录' });
+      if (row.status === 'banned') {
+        return sendJson(res, 403, { error: '该账号已被仙门封禁，无法同步存档' });
+      }
       const body = await readBody(req);
       if (!body.profile || typeof body.profile !== 'object') {
         return sendJson(res, 400, { error: '存档数据无效' });
@@ -660,8 +749,144 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (req.method === 'GET' && pathname === '/api/admin/users') {
+      const adminRow = requireAdmin(req, res);
+      if (!adminRow) return;
+      const rows = db
+        .prepare(
+          "SELECT * FROM users ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, updated_at DESC"
+        )
+        .all();
+      const users = rows.map(formatAdminUserRecord);
+      const summary = {
+        totalUsers: users.length,
+        activeUsers: users.filter((u) => u.status === 'active').length,
+        bannedUsers: users.filter((u) => u.status === 'banned').length,
+        adminUsers: users.filter((u) => u.role === 'admin').length,
+        totalSpiritStones: users.reduce((acc, u) => acc + u.spiritStones, 0),
+        activeRooms: rooms.size,
+      };
+      return sendJson(res, 200, { summary, users });
+    }
+
+    const adminUserMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (req.method === 'PUT' && adminUserMatch) {
+      const adminRow = requireAdmin(req, res);
+      if (!adminRow) return;
+      const targetId = decodeURIComponent(adminUserMatch[1]);
+      const targetRow = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+      if (!targetRow) {
+        return sendJson(res, 404, { error: '未找到目标用户' });
+      }
+
+      const body = await readBody(req);
+      const isCoreAdmin = ADMIN_USERNAMES.has(targetRow.username);
+      const isSelf = targetRow.id === adminRow.id;
+
+      let nextRole = targetRow.role === 'admin' ? 'admin' : 'user';
+      if (body.role !== undefined) {
+        if (body.role !== 'admin' && body.role !== 'user') {
+          return sendJson(res, 400, { error: '无效的角色类型' });
+        }
+        if ((isCoreAdmin || isSelf) && body.role !== 'admin') {
+          return sendJson(res, 400, { error: '不可移除核心管理员或当前登录账号的管理员权限' });
+        }
+        nextRole = body.role;
+      }
+
+      let nextStatus = targetRow.status === 'banned' ? 'banned' : 'active';
+      if (body.status !== undefined) {
+        if (body.status !== 'active' && body.status !== 'banned') {
+          return sendJson(res, 400, { error: '无效的账号状态' });
+        }
+        if ((isCoreAdmin || isSelf) && body.status === 'banned') {
+          return sendJson(res, 400, { error: '不可封禁核心管理员或当前登录账号' });
+        }
+        nextStatus = body.status;
+      }
+
+      let nextPasswordHash = targetRow.password_hash;
+      if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
+        const pwd = String(body.newPassword);
+        if (pwd.length < 4 || pwd.length > 32) {
+          return sendJson(res, 400, { error: '重置密码长度需在 4~32 位之间' });
+        }
+        nextPasswordHash = hashPassword(pwd);
+      }
+
+      let profile;
+      try {
+        profile = { ...defaultProfile(targetRow.username), ...JSON.parse(targetRow.profile_json) };
+      } catch {
+        profile = defaultProfile(targetRow.username);
+      }
+
+      if (body.playerName !== undefined) {
+        const name = String(body.playerName).trim();
+        if (name.length < 2 || name.length > 16) {
+          return sendJson(res, 400, { error: '道号长度需在 2~16 个字符之间' });
+        }
+        profile.playerName = name;
+      }
+
+      if (body.spiritStones !== undefined) {
+        const stones = Math.floor(Number(body.spiritStones));
+        if (!Number.isFinite(stones) || stones < 0 || stones > 999_999_999) {
+          return sendJson(res, 400, { error: '灵石数量需为 0 ~ 999,999,999 的整数' });
+        }
+        profile.spiritStones = stones;
+      }
+
+      if (body.spiritStonesDelta !== undefined) {
+        const delta = Math.floor(Number(body.spiritStonesDelta));
+        if (!Number.isFinite(delta)) {
+          return sendJson(res, 400, { error: '灵石增减值无效' });
+        }
+        profile.spiritStones = Math.max(
+          0,
+          Math.min(999_999_999, (Number(profile.spiritStones) || 0) + delta)
+        );
+      }
+
+      if (body.realmIndex !== undefined) {
+        const idx = Math.floor(Number(body.realmIndex));
+        if (!Number.isFinite(idx) || idx < 0 || idx > 70) {
+          return sendJson(res, 400, { error: '境界索引需在 0 ~ 70 之间' });
+        }
+        profile.realmIndex = idx;
+      }
+
+      if (body.pendingTribulations !== undefined) {
+        const pt = Math.floor(Number(body.pendingTribulations));
+        if (!Number.isFinite(pt) || pt < 0 || pt > 1) {
+          return sendJson(res, 400, { error: '应劫资格仅支持 0 或 1' });
+        }
+        profile.pendingTribulations = pt;
+      }
+
+      if (body.clearTribulationCooldown) {
+        profile.tribulationCooldownUntil = null;
+        profile.tribulationFailCount = 0;
+      }
+
+      const now = Date.now();
+      db.prepare(
+        `UPDATE users
+         SET role = ?, status = ?, password_hash = ?, profile_json = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(nextRole, nextStatus, nextPasswordHash, JSON.stringify(profile), now, targetRow.id);
+
+      const updatedRow = db.prepare('SELECT * FROM users WHERE id = ?').get(targetRow.id);
+      return sendJson(res, 200, {
+        ok: true,
+        user: formatAdminUserRecord(updatedRow),
+      });
+    }
+
     if (req.method === 'GET' && pathname === '/api/leaderboard') {
-      const rows = db.prepare('SELECT username, profile_json FROM users').all();
+      const rows = db
+        .prepare("SELECT username, profile_json FROM users WHERE status != 'banned'")
+        .all();
       const entries = rows
         .map((r) => {
           try {

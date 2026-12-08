@@ -12,6 +12,7 @@ import {
   Keyboard,
   Lock,
   Pencil,
+  Shield,
   Shirt,
   Skull,
   Sparkles,
@@ -53,6 +54,7 @@ interface HomeLobbyProps {
   onOpenCodex: () => void;
   onOpenAuth: () => void;
   onOpenLeaderboard: () => void;
+  onOpenAdmin: () => void;
 }
 
 function formatCooldown(ms: number): string {
@@ -173,6 +175,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   onOpenCodex,
   onOpenAuth,
   onOpenLeaderboard,
+  onOpenAdmin,
 }) => {
   const {
     playerName,
@@ -481,6 +484,18 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                 </span>
               )}
             </button>
+
+            {authUser?.role === 'admin' && (
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenAdmin();
+                }}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-orange-500/25 hover:from-amber-500/35 hover:to-orange-500/35 border border-amber-400/60 text-amber-200 text-xs sm:text-sm font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.22)] transition cursor-pointer"
+              >
+                <Shield className="w-4 h-4 text-amber-300" /> 管理后台
+              </button>
+            )}
 
             {isLocalDev && (
               <button

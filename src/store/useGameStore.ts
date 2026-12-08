@@ -6,7 +6,7 @@ import { canPurchaseDomain, getDomainById, normalizeDomainId } from '../data/dom
 import { getRealmByIndex, REALM_STAGES } from '../data/realms';
 import { getSkinById, normalizeSkinId } from '../data/skins';
 import { getArtifactById, getSpiritWeaponById, normalizeTreasureId } from '../data/weapons';
-import { apiClient, type CloudProfilePayload } from '../engines/apiClient';
+import { ApiError, apiClient, type CloudProfilePayload } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import type {
   ArenaId,
@@ -180,6 +180,7 @@ interface GameState {
 
   exportCloudProfile: () => CloudProfilePayload;
   setAuthSession: (token: string, user: AuthUser, profile?: CloudProfilePayload) => void;
+  refreshCloudProfile: () => Promise<boolean>;
   logoutAuth: () => void;
   syncToCloud: () => void;
 }
@@ -900,6 +901,21 @@ export const useGameStore = create<GameState>()(
               : {}),
           };
         });
+      },
+
+      refreshCloudProfile: async () => {
+        const token = get().authToken;
+        if (!token) return false;
+        try {
+          const fresh = await apiClient.getProfile(token);
+          get().setAuthSession(token, fresh.user, fresh.profile);
+          return true;
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            get().logoutAuth();
+          }
+          return false;
+        }
       },
 
       logoutAuth: () => set({ authToken: null, authUser: null }),

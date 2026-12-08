@@ -8,6 +8,7 @@ import {
   LogOut,
   RefreshCw,
   Share2,
+  Shield,
   UserPlus,
   Users,
   X,
@@ -156,7 +157,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="rounded-2xl bg-slate-950/80 border border-slate-800 p-4 flex items-center justify-between">
                 <div>
                   <div className="text-xs text-slate-400">当前云端账号</div>
-                  <div className="text-lg font-bold text-white mt-0.5">{authUser.username}</div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-lg font-bold text-white">{authUser.username}</span>
+                    {authUser.role === 'admin' && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-extrabold">
+                        <Shield className="w-3 h-3" /> 管理员
+                      </span>
+                    )}
+                  </div>
                   {authUser.invitedBy && (
                     <div className="text-[11px] text-emerald-300 mt-0.5">
                       受道友【{authUser.invitedBy}】接引入仙门

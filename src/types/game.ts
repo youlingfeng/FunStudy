@@ -404,12 +404,65 @@ export interface FloatingTextItem {
   tone: 'damage' | 'crit' | 'ult' | 'heal' | 'shield' | 'miss' | 'counter' | 'pet';
 }
 
+export type UserRole = 'user' | 'admin';
+export type UserAccountStatus = 'active' | 'banned';
+
 export interface AuthUser {
   id: string;
   username: string;
+  role?: UserRole;
+  status?: UserAccountStatus;
   inviteCode: string;
   invitedCount: number;
   invitedBy: string | null;
+}
+
+export interface AdminUsersSummary {
+  totalUsers: number;
+  activeUsers: number;
+  bannedUsers: number;
+  adminUsers: number;
+  totalSpiritStones: number;
+  activeRooms: number;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  username: string;
+  role: UserRole;
+  status: UserAccountStatus;
+  isCoreAdmin: boolean;
+  inviteCode: string;
+  invitedBy: string | null;
+  invitedCount: number;
+  createdAt: number;
+  updatedAt: number;
+  playerName: string;
+  realmIndex: number;
+  spiritStones: number;
+  totalWins: number;
+  totalMatches: number;
+  bestCombo: number;
+  pendingTribulations: number;
+  tribulationFailCount: number;
+  tribulationCooldownUntil: number | null;
+  wrongWordsCount: number;
+  ownedCharactersCount: number;
+  ownedSkinsCount: number;
+  equippedCharacterId: string;
+  equippedSkinId: string;
+}
+
+export interface AdminUpdateUserPayload {
+  status?: UserAccountStatus;
+  role?: UserRole;
+  playerName?: string;
+  spiritStones?: number;
+  spiritStonesDelta?: number;
+  realmIndex?: number;
+  pendingTribulations?: number;
+  clearTribulationCooldown?: boolean;
+  newPassword?: string;
 }
 
 export interface LeaderboardEntry {

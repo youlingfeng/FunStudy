@@ -1,4 +1,7 @@
 import type {
+  AdminUpdateUserPayload,
+  AdminUserRecord,
+  AdminUsersSummary,
   AuthUser,
   EnglishCampaignBookProgress,
   LeaderboardEntry,
@@ -8,6 +11,15 @@ import type {
   VocabWord,
   WrongWordRecord,
 } from '../types/game';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
 
 export interface CloudProfilePayload {
   playerName: string;
@@ -65,7 +77,7 @@ async function requestJson<T>(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (${res.status})`);
+    throw new ApiError(data.error || `请求失败 (${res.status})`, res.status);
   }
   return data as T;
 }
@@ -113,5 +125,24 @@ export const apiClient = {
     return requestJson<{ entries: LeaderboardEntry[] }>('/leaderboard', {
       method: 'GET',
     });
+  },
+
+  adminGetUsers(token: string) {
+    return requestJson<{ summary: AdminUsersSummary; users: AdminUserRecord[] }>(
+      '/admin/users',
+      { method: 'GET' },
+      token
+    );
+  },
+
+  adminUpdateUser(token: string, userId: string, payload: AdminUpdateUserPayload) {
+    return requestJson<{ ok: boolean; user: AdminUserRecord }>(
+      `/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+      token
+    );
   },
 };

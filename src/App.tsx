@@ -6,6 +6,9 @@ import { useGameStore } from './store/useGameStore';
 import type { BattleMode, CampaignStageConfig, MatchSummary, VocabBookId } from './types/game';
 import { initRenderActivity, setBackdropOccluded } from './utils/renderActivity';
 
+const AdminConsole = lazy(() =>
+  import('./components/AdminConsole').then((m) => ({ default: m.AdminConsole }))
+);
 const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
 const BattleArena = lazy(() => import('./components/BattleArena').then((m) => ({ default: m.BattleArena })));
 const BreakthroughCelebration = lazy(() =>
@@ -60,7 +63,15 @@ const ScreenFallback: React.FC = () => (
   </div>
 );
 
-type Screen = 'home' | 'battle' | 'local_pvp' | 'online_pk' | 'wardrobe' | 'wrong_words' | 'codex';
+type Screen =
+  | 'home'
+  | 'battle'
+  | 'local_pvp'
+  | 'online_pk'
+  | 'wardrobe'
+  | 'wrong_words'
+  | 'codex'
+  | 'admin';
 
 export const App: React.FC = () => {
   const {
@@ -97,6 +108,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     initRenderActivity();
+    if (useGameStore.getState().authToken) {
+      useGameStore.getState().refreshCloudProfile().catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -203,11 +217,14 @@ export const App: React.FC = () => {
             setShowAuthModal(true);
           }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenAdmin={() => setScreen('admin')}
         />
       )}
 
       <Suspense fallback={<ScreenFallback />}>
         {screen === 'wardrobe' && <SkinWardrobe onBack={() => setScreen('home')} />}
+
+        {screen === 'admin' && <AdminConsole onBack={() => setScreen('home')} />}
 
         {screen === 'wrong_words' && (
           <WrongWordTomb
