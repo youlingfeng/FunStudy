@@ -26,8 +26,7 @@ import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
 import type { WeaponDef } from '../types/game';
 import { DomainThumbnail } from './DomainShaderCanvas';
-import { HeroAuraDisplay } from './HeroAuraDisplay';
-import { HeroCardVfxOverlay } from './HeroCardVfxOverlay';
+import { WardrobeHeroCard } from './WardrobeHeroCard';
 import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { WeaponVisual } from './WeaponVisual';
 import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
@@ -395,45 +394,17 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
 
       {/* ===== TAB 1: 6 SECTS x 6 SKINS ===== */}
       {tab === 'skins' && (
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* LEFT: 6 Sect Selector & Live Tier Aura Showcase */}
-          <div className="lg:col-span-5 flex flex-col gap-4">
-            <div className="grid grid-cols-3 gap-2">
-              {CHARACTERS.map((char) => {
-                const selected = char.id === activeChar.id;
-                const owned = ownedCharacters.includes(char.id);
-                return (
-                  <button
-                    key={char.id}
-                    onClick={() => handleSelectHeroTab(char.id)}
-                    className={`relative px-2.5 py-2 rounded-xl border text-left transition cursor-pointer ${
-                      selected
-                        ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-[0_0_20px_rgba(34,211,238,0.2)]'
-                        : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
-                    }`}
-                  >
-                    <div className="text-[10px] text-cyan-300 font-medium truncate">
-                      {char.sect}
-                    </div>
-                    <div className="font-serif-sc font-bold text-sm flex items-center justify-between">
-                      <span>{char.name}</span>
-                      {!owned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="relative flex-1 min-h-[430px] rounded-2xl border border-slate-700/70 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 overflow-hidden flex flex-col items-center justify-between pt-12 pb-4 px-5">
-              <div
-                className="absolute inset-0 transition-all duration-500"
-                style={{
-                  background: equippedDomain
-                    ? `radial-gradient(circle at 50% 45%, ${equippedDomain.cardGlow} 0%, transparent 68%)`
-                    : 'radial-gradient(circle at 50% 45%, rgba(148,163,184,0.12) 0%, transparent 62%)',
-                }}
-              />
-              <div className="absolute top-3 left-4 right-4 flex items-center justify-between z-20">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT: Live Tier Aura Showcase */}
+          <div className="lg:col-span-5">
+            <WardrobeHeroCard
+              accent="cyan"
+              glow={
+                equippedDomain
+                  ? `radial-gradient(circle at 50% 45%, ${equippedDomain.cardGlow} 0%, transparent 68%)`
+                  : 'radial-gradient(circle at 50% 45%, rgba(148,163,184,0.12) 0%, transparent 62%)'
+              }
+              badge={
                 <span
                   className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
                     RARITY_STYLE_MAP[previewSkin.rarity].badge
@@ -441,46 +412,73 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                 >
                   {previewSkin.rarity} · {previewSkin.name}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-slate-950/80 border border-white/10 text-[11px] text-amber-200 font-semibold">
+              }
+              status={
+                <span className="px-2.5 py-1 rounded-full bg-slate-950/80 border border-white/10 text-[11px] text-amber-200 font-semibold shrink-0">
                   出招特效 Lv.{previewSkin.vfxTier}
                 </span>
-              </div>
-
-              <div className="relative z-10 my-auto pt-7 sm:pt-9 pb-1 flex items-center justify-center">
-                <HeroAuraDisplay
-                  skin={previewSkin}
-                  weapon={activeWeapon}
-                  showWeapon={Boolean(activeWeapon)}
-                  artifact={activeArtifact}
-                  showArtifact={Boolean(activeArtifact)}
-                  sizeClass="h-72 md:h-80"
-                  pet={activePet}
-                  showPet={Boolean(activePet)}
-                  artifactPulseKey={wardrobeShowcase.artifactPulseKey}
-                  petOrbitKey={wardrobeShowcase.petOrbitKey}
-                  mountFlyInKey={wardrobeShowcase.mountFlyInKey}
-                  onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
-                  onPetClick={() => wardrobeShowcase.triggerPet(true)}
-                  onMountClick={() => wardrobeShowcase.triggerMount(true)}
-                />
-              </div>
-
-              <HeroCardVfxOverlay
-                event={wardrobeShowcase.vfxEvent}
-                className="absolute inset-0 w-full h-full z-[24]"
-              />
-
-              <div className="relative z-20 w-full text-center">
-                <div className="font-serif-sc text-lg font-bold text-white">
-                  {activeChar.title} · {activeChar.name}
-                </div>
-                <p className="text-xs text-amber-200/90 mt-1">{previewSkin.vfxDesc}</p>
-              </div>
-            </div>
+              }
+              display={{
+                skin: previewSkin,
+                weapon: activeWeapon,
+                showWeapon: Boolean(activeWeapon),
+                artifact: activeArtifact,
+                showArtifact: Boolean(activeArtifact),
+                pet: activePet,
+                showPet: Boolean(activePet),
+                artifactPulseKey: wardrobeShowcase.artifactPulseKey,
+                petOrbitKey: wardrobeShowcase.petOrbitKey,
+                mountFlyInKey: wardrobeShowcase.mountFlyInKey,
+                onArtifactClick: () => wardrobeShowcase.triggerArtifact(true),
+                onPetClick: () => wardrobeShowcase.triggerPet(true),
+                onMountClick: () => wardrobeShowcase.triggerMount(true),
+              }}
+              vfxEvent={wardrobeShowcase.vfxEvent}
+              footer={
+                <>
+                  <div className="font-serif-sc text-lg font-bold text-white">
+                    {activeChar.title} · {activeChar.name}
+                  </div>
+                  <p className="text-xs text-amber-200/90">{previewSkin.vfxDesc}</p>
+                </>
+              }
+            />
           </div>
 
           {/* RIGHT: Hero Attributes + 6-Tier Skin Grid */}
           <div className="lg:col-span-7 flex flex-col gap-4">
+            <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+              <div className="flex items-center justify-between mb-2.5">
+                <h3 className="font-serif-sc text-sm font-bold text-white">六大门派</h3>
+                <span className="text-xs text-slate-400">点击切换预览</span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {CHARACTERS.map((char) => {
+                  const selected = char.id === activeChar.id;
+                  const owned = ownedCharacters.includes(char.id);
+                  return (
+                    <button
+                      key={char.id}
+                      onClick={() => handleSelectHeroTab(char.id)}
+                      className={`relative px-2 py-1.5 rounded-xl border text-left transition cursor-pointer ${
+                        selected
+                          ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-[0_0_20px_rgba(34,211,238,0.2)]'
+                          : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      <div className="text-[10px] text-cyan-300 font-medium truncate">
+                        {char.sect}
+                      </div>
+                      <div className="font-serif-sc font-bold text-sm flex items-center justify-between">
+                        <span>{char.name}</span>
+                        {!owned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <div>
@@ -663,114 +661,110 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
       {tab === 'weapons' && (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Live Underfoot Flying Mount Showcase */}
-          <div className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-cyan-500/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[500px]">
-            <div className="w-full flex items-center justify-between z-20 gap-2">
+          <WardrobeHeroCard
+            accent="cyan"
+            badge={
               <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-xs font-bold text-cyan-200 shrink-0">
                 脚底御风实装预览
               </span>
+            }
+            status={
               <span className="text-xs text-amber-300 font-bold truncate">
                 {previewWeapon ? `${previewWeapon.rarity}·${previewWeapon.name}` : '落地步履状态'}
               </span>
-            </div>
-
-            {/* Quick All-6-Sects & Skin Switcher for Live Flying Mount Preview */}
-            <div className="w-full space-y-1.5 mt-2 z-20">
-              <div className="flex flex-wrap items-center justify-center gap-1">
-                {CHARACTERS.map((c) => {
-                  const active = activeChar.id === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setSelectedCharId(c.id);
-                        const skins = getSkinsForCharacter(c.id);
-                        setPreviewSkinId(equippedSkins[c.id] ?? skins[0]?.id ?? c.defaultSkinId);
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                        active
-                          ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                          : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-cyan-400/60'
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setPreviewWeaponId(null);
-                  }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                    !previewWeapon
-                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-amber-400/60'
-                  }`}
-                >
-                  落地预览
-                </button>
+            }
+            controls={
+              <div className="w-full space-y-1.5 mt-2 z-20">
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {CHARACTERS.map((c) => {
+                    const active = activeChar.id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setSelectedCharId(c.id);
+                          const skins = getSkinsForCharacter(c.id);
+                          setPreviewSkinId(equippedSkins[c.id] ?? skins[0]?.id ?? c.defaultSkinId);
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          active
+                            ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                            : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-cyan-400/60'
+                        }`}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                  <button
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setPreviewWeaponId(null);
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      !previewWeapon
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-amber-400/60'
+                    }`}
+                  >
+                    落地预览
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-1">
+                  {charSkins.map((sk) => {
+                    const isCurrent = previewSkin.id === sk.id;
+                    return (
+                      <button
+                        key={sk.id}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          setPreviewSkinId(sk.id);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition cursor-pointer ${
+                          isCurrent
+                            ? 'bg-purple-500/35 text-amber-200 border-amber-400/60'
+                            : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-cyan-400/50'
+                        }`}
+                      >
+                        {sk.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-1">
-                {charSkins.map((sk) => {
-                  const isCurrent = previewSkin.id === sk.id;
-                  return (
-                    <button
-                      key={sk.id}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setPreviewSkinId(sk.id);
-                      }}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition cursor-pointer ${
-                        isCurrent
-                          ? 'bg-purple-500/35 text-amber-200 border-amber-400/60'
-                          : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-cyan-400/50'
-                      }`}
-                    >
-                      {sk.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="relative z-10 mt-6 mb-1 flex items-center justify-center">
-              <HeroAuraDisplay
-                skin={previewSkin}
-                weapon={previewWeapon}
-                showWeapon={Boolean(previewWeapon)}
-                artifact={previewArtifact}
-                showArtifact={Boolean(previewArtifact)}
-                sizeClass="h-68 md:h-76"
-                pet={activePet}
-                showPet={Boolean(activePet)}
-                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
-                petOrbitKey={wardrobeShowcase.petOrbitKey}
-                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
-                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
-                onPetClick={() => wardrobeShowcase.triggerPet(true)}
-                onMountClick={() => wardrobeShowcase.triggerMount(true)}
-              />
-            </div>
-
-            <HeroCardVfxOverlay
-              event={wardrobeShowcase.vfxEvent}
-              className="absolute inset-0 w-full h-full z-[24]"
-            />
-
-            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
-              <div className="text-xs font-bold text-white">
-                {previewWeapon
-                  ? `☁ 御风飞行 · ${previewWeapon.originMyth}`
-                  : '当前未踏御风飞行器，点击右侧飞剑即刻踏剑凌空！'}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {previewWeapon
-                  ? `御风特效【${previewWeapon.effectName}】：${previewWeapon.effectDesc}`
-                  : '全部 6 大门派、36 套仙裳均支持脚踏御风飞行器，与左上角法宝、右下角灵宠同装凌空！'}
-              </p>
-            </div>
-          </div>
+            }
+            display={{
+              skin: previewSkin,
+              weapon: previewWeapon,
+              showWeapon: Boolean(previewWeapon),
+              artifact: previewArtifact,
+              showArtifact: Boolean(previewArtifact),
+              pet: activePet,
+              showPet: Boolean(activePet),
+              artifactPulseKey: wardrobeShowcase.artifactPulseKey,
+              petOrbitKey: wardrobeShowcase.petOrbitKey,
+              mountFlyInKey: wardrobeShowcase.mountFlyInKey,
+              onArtifactClick: () => wardrobeShowcase.triggerArtifact(true),
+              onPetClick: () => wardrobeShowcase.triggerPet(true),
+              onMountClick: () => wardrobeShowcase.triggerMount(true),
+            }}
+            vfxEvent={wardrobeShowcase.vfxEvent}
+            footer={
+              <>
+                <div className="text-xs font-bold text-white">
+                  {previewWeapon
+                    ? `☁ 御风飞行 · ${previewWeapon.originMyth}`
+                    : '当前未踏御风飞行器，点击右侧飞剑即刻踏剑凌空！'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {previewWeapon
+                    ? `御风特效【${previewWeapon.effectName}】：${previewWeapon.effectDesc}`
+                    : '全部 6 大门派、36 套仙裳均支持脚踏御风飞行器，与左上角法宝、右下角灵宠同装凌空！'}
+                </p>
+              </>
+            }
+          />
 
           {/* 5 High-Res Underfoot Flying Mounts Grid */}
           <div className="lg:col-span-7 space-y-4">
@@ -884,53 +878,49 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
       {tab === 'artifacts' && (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Live Top-Left Artifact Preview (Simultaneous with Underfoot Flying Mount + Bottom-Right Pet!) */}
-          <div className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-amber-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[480px]">
-            <div className="w-full flex items-center justify-between z-20 gap-2">
+          <WardrobeHeroCard
+            accent="amber"
+            badge={
               <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-xs font-bold text-amber-200 shrink-0">
                 左上角法宝三件套预览
               </span>
+            }
+            status={
               <span className="text-xs text-amber-300 font-bold truncate">
                 {previewArtifact ? `${previewArtifact.rarity}·${previewArtifact.name}` : '未悬护法宝'}
               </span>
-            </div>
-
-            <div className="relative z-10 mt-6 mb-1 flex items-center justify-center">
-              <HeroAuraDisplay
-                skin={previewSkin}
-                weapon={previewWeapon}
-                showWeapon={Boolean(previewWeapon)}
-                artifact={previewArtifact}
-                showArtifact={Boolean(previewArtifact)}
-                sizeClass="h-68 md:h-76"
-                pet={activePet}
-                showPet={Boolean(activePet)}
-                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
-                petOrbitKey={wardrobeShowcase.petOrbitKey}
-                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
-                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
-                onPetClick={() => wardrobeShowcase.triggerPet(true)}
-                onMountClick={() => wardrobeShowcase.triggerMount(true)}
-              />
-            </div>
-
-            <HeroCardVfxOverlay
-              event={wardrobeShowcase.vfxEvent}
-              className="absolute inset-0 w-full h-full z-[24]"
-            />
-
-            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
-              <div className="text-xs font-bold text-white">
-                {previewArtifact
-                  ? `✦ 上古法宝 · ${previewArtifact.originMyth}`
-                  : '点击右侧任意上古法宝，实时预览左上角悬护与三件套同装效果！'}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {previewArtifact
-                  ? `法宝神通【${previewArtifact.effectName}】：${previewArtifact.effectDesc}`
-                  : '上古法宝拥有独立装备槽，可与「御风飞行」「灵宠仙兽」同时佩戴，战斗中双特效齐发！'}
-              </p>
-            </div>
-          </div>
+            }
+            display={{
+              skin: previewSkin,
+              weapon: previewWeapon,
+              showWeapon: Boolean(previewWeapon),
+              artifact: previewArtifact,
+              showArtifact: Boolean(previewArtifact),
+              pet: activePet,
+              showPet: Boolean(activePet),
+              artifactPulseKey: wardrobeShowcase.artifactPulseKey,
+              petOrbitKey: wardrobeShowcase.petOrbitKey,
+              mountFlyInKey: wardrobeShowcase.mountFlyInKey,
+              onArtifactClick: () => wardrobeShowcase.triggerArtifact(true),
+              onPetClick: () => wardrobeShowcase.triggerPet(true),
+              onMountClick: () => wardrobeShowcase.triggerMount(true),
+            }}
+            vfxEvent={wardrobeShowcase.vfxEvent}
+            footer={
+              <>
+                <div className="text-xs font-bold text-white">
+                  {previewArtifact
+                    ? `✦ 上古法宝 · ${previewArtifact.originMyth}`
+                    : '点击右侧任意上古法宝，实时预览左上角悬护与三件套同装效果！'}
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {previewArtifact
+                    ? `法宝神通【${previewArtifact.effectName}】：${previewArtifact.effectDesc}`
+                    : '上古法宝拥有独立装备槽，可与「御风飞行」「灵宠仙兽」同时佩戴，战斗中双特效齐发！'}
+                </p>
+              </>
+            }
+          />
 
           {/* 5 Mythic Artifacts Grid */}
           <div className="lg:col-span-7 space-y-4">
@@ -1042,74 +1032,68 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
       {tab === 'pets' && (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT: Live hero card with pet companion preview */}
-          <div className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-cyan-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[480px]">
-            <div
-              className="absolute inset-0 transition-all duration-500 pointer-events-none"
-              style={{
-                background: previewPet
-                  ? `radial-gradient(circle at 50% 46%, ${previewPet.vfxColor}33 0%, transparent 68%)`
-                  : 'radial-gradient(circle at 50% 46%, rgba(148,163,184,0.1) 0%, transparent 60%)',
-              }}
-            />
-            <div className="w-full flex items-center justify-between z-20 gap-2">
+          <WardrobeHeroCard
+            accent="cyan"
+            glow={
+              previewPet
+                ? `radial-gradient(circle at 50% 46%, ${previewPet.vfxColor}33 0%, transparent 68%)`
+                : 'radial-gradient(circle at 50% 46%, rgba(148,163,184,0.1) 0%, transparent 60%)'
+            }
+            badge={
               <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-xs font-bold text-cyan-200 shrink-0">
                 灵宠伴随实时预览
               </span>
+            }
+            status={
               <button
                 onClick={() => {
                   soundEngine.playClick();
                   setPreviewPetId(null);
                 }}
-                className="px-2.5 py-1 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 cursor-pointer"
+                className="px-2.5 py-1 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 cursor-pointer shrink-0"
               >
                 无灵宠对比
               </button>
-            </div>
-
-            <div className="relative z-10 mt-6 mb-1 flex items-center justify-center">
-              <HeroAuraDisplay
-                skin={previewSkin}
-                weapon={activeWeapon}
-                showWeapon={Boolean(activeWeapon)}
-                artifact={activeArtifact}
-                showArtifact={Boolean(activeArtifact)}
-                sizeClass="h-72 md:h-80"
-                pet={previewPet}
-                showPet={Boolean(previewPet)}
-                artifactPulseKey={wardrobeShowcase.artifactPulseKey}
-                petOrbitKey={wardrobeShowcase.petOrbitKey}
-                mountFlyInKey={wardrobeShowcase.mountFlyInKey}
-                onArtifactClick={() => wardrobeShowcase.triggerArtifact(true)}
-                onPetClick={() => wardrobeShowcase.triggerPet(true)}
-                onMountClick={() => wardrobeShowcase.triggerMount(true)}
-              />
-              <HeroCardVfxOverlay
-                event={wardrobeShowcase.vfxEvent}
-                className="absolute inset-0 w-full h-full z-[24]"
-              />
-            </div>
-
-            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
-              <div className="text-xs font-bold text-white flex items-center justify-center gap-1.5">
-                {previewPet ? (
-                  <>
-                    <span style={{ color: previewPet.vfxColor }}>◆</span>
-                    {previewPet.rarity} · {previewPet.name}（{previewPet.species}）
-                    {equippedPetId === previewPet.id && (
-                      <span className="text-emerald-300">· 伴随出战中</span>
-                    )}
-                  </>
-                ) : (
-                  '当前无灵宠随行 · 点击右侧灵宠卡片预览'
-                )}
-              </div>
-              <p className="text-[11px] text-amber-200/85 leading-relaxed">
-                {previewPet
-                  ? `「${previewPet.skillName}」— ${previewPet.skillDesc}`
-                  : '六只灵宠均为纯外观伴随装饰，悬浮于人物右下角，无属性加成。'}
-              </p>
-            </div>
-          </div>
+            }
+            display={{
+              skin: previewSkin,
+              weapon: activeWeapon,
+              showWeapon: Boolean(activeWeapon),
+              artifact: activeArtifact,
+              showArtifact: Boolean(activeArtifact),
+              pet: previewPet,
+              showPet: Boolean(previewPet),
+              artifactPulseKey: wardrobeShowcase.artifactPulseKey,
+              petOrbitKey: wardrobeShowcase.petOrbitKey,
+              mountFlyInKey: wardrobeShowcase.mountFlyInKey,
+              onArtifactClick: () => wardrobeShowcase.triggerArtifact(true),
+              onPetClick: () => wardrobeShowcase.triggerPet(true),
+              onMountClick: () => wardrobeShowcase.triggerMount(true),
+            }}
+            vfxEvent={wardrobeShowcase.vfxEvent}
+            footer={
+              <>
+                <div className="text-xs font-bold text-white flex items-center justify-center gap-1.5">
+                  {previewPet ? (
+                    <>
+                      <span style={{ color: previewPet.vfxColor }}>◆</span>
+                      {previewPet.rarity} · {previewPet.name}（{previewPet.species}）
+                      {equippedPetId === previewPet.id && (
+                        <span className="text-emerald-300">· 伴随出战中</span>
+                      )}
+                    </>
+                  ) : (
+                    '当前无灵宠随行 · 点击右侧灵宠卡片预览'
+                  )}
+                </div>
+                <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                  {previewPet
+                    ? `「${previewPet.skillName}」— ${previewPet.skillDesc}`
+                    : '六只灵宠均为纯外观伴随装饰，悬浮于人物右下角，无属性加成。'}
+                </p>
+              </>
+            }
+          />
 
           {/* RIGHT: pet cards */}
           <div className="lg:col-span-7">
@@ -1221,58 +1205,55 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
 
       {/* ===== TAB 5: REALM DOMAINS ===== */}
       {tab === 'domains' && (
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-cyan-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-5 flex flex-col items-center justify-between relative overflow-hidden min-h-[480px]">
-            <div
-              className="absolute inset-0 transition-all duration-500 pointer-events-none"
-              style={{
-                background: previewDomain
-                  ? `radial-gradient(circle at 50% 46%, ${previewDomain.cardGlow} 0%, transparent 68%)`
-                  : 'radial-gradient(circle at 50% 46%, rgba(148,163,184,0.1) 0%, transparent 60%)',
-              }}
-            />
-            <div className="w-full flex items-center justify-between z-20 gap-2">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <WardrobeHeroCard
+            accent="cyan"
+            glow={
+              previewDomain
+                ? `radial-gradient(circle at 50% 46%, ${previewDomain.cardGlow} 0%, transparent 68%)`
+                : 'radial-gradient(circle at 50% 46%, rgba(148,163,184,0.1) 0%, transparent 60%)'
+            }
+            badge={
               <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-xs font-bold text-cyan-200 shrink-0">
                 领域背景实时预览
               </span>
+            }
+            status={
               <button
                 onClick={() => {
                   soundEngine.playClick();
                   setPreviewDomainId(null);
                 }}
-                className="px-2.5 py-1 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 cursor-pointer"
+                className="px-2.5 py-1 rounded-full text-[11px] font-bold border border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400/60 cursor-pointer shrink-0"
               >
                 无领域对比
               </button>
-            </div>
-
-            <div className="relative z-10 mt-6 mb-1 flex items-center justify-center">
-              <HeroAuraDisplay
-                skin={previewSkin}
-                weapon={previewWeapon}
-                showWeapon={Boolean(previewWeapon)}
-                artifact={previewArtifact}
-                showArtifact={Boolean(previewArtifact)}
-                sizeClass="h-68 md:h-76"
-                pet={activePet}
-                showPet={Boolean(activePet)}
-                domain={previewDomain}
-              />
-            </div>
-
-            <div className="w-full rounded-xl bg-slate-900/90 border border-white/10 p-3 text-center z-20 space-y-1">
-              <div className="text-xs font-bold text-white">
-                {previewDomain
-                  ? `${previewDomain.elementLabel} · ${previewDomain.name}`
-                  : '当前无领域（纯默认暗底）· 点击右侧卡片实时预览 WebGL 领域'}
-              </div>
-              <p className="text-[11px] text-amber-200/85 leading-relaxed">
-                {previewDomain
-                  ? `「${previewDomain.poem}」`
-                  : '六大古典仙道领域全部由原生 WebGL 着色器实时演算，全境界通用，无属性加成。'}
-              </p>
-            </div>
-          </div>
+            }
+            display={{
+              skin: previewSkin,
+              weapon: previewWeapon,
+              showWeapon: Boolean(previewWeapon),
+              artifact: previewArtifact,
+              showArtifact: Boolean(previewArtifact),
+              pet: activePet,
+              showPet: Boolean(activePet),
+              domain: previewDomain,
+            }}
+            footer={
+              <>
+                <div className="text-xs font-bold text-white">
+                  {previewDomain
+                    ? `${previewDomain.elementLabel} · ${previewDomain.name}`
+                    : '当前无领域（纯默认暗底）· 点击右侧卡片实时预览 WebGL 领域'}
+                </div>
+                <p className="text-[11px] text-amber-200/85 leading-relaxed">
+                  {previewDomain
+                    ? `「${previewDomain.poem}」`
+                    : '六大古典仙道领域全部由原生 WebGL 着色器实时演算，全境界通用，无属性加成。'}
+                </p>
+              </>
+            }
+          />
 
           <div className="lg:col-span-7 space-y-4">
             <div>
@@ -1361,16 +1342,19 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                         if (equipped) {
                           soundEngine.playClick();
                           equipDomain(null);
+                          setPreviewDomainId(null);
                           showToast(`已关闭领域【${domain.name}】`);
                         } else if (owned) {
                           soundEngine.playVictory();
                           equipDomain(domain.id);
+                          setPreviewDomainId(domain.id);
                           showToast(`已开启领域【${domain.name}】`);
                         } else if (!affordable) {
                           soundEngine.playWrong();
                           showToast(`灵石不足，还差 ${domain.price - spiritStones} 灵石`);
                         } else if (unlockDomain(domain.id)) {
                           soundEngine.playVictory();
+                          setPreviewDomainId(domain.id);
                           showToast(`购得领域【${domain.name}】，已开启！`);
                         }
                       }}

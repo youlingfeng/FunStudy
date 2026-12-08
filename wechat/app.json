@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#0e1a24",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "FunStudy",
+    "backgroundColor": "#0e1a24",
+    "backgroundTextStyle": "light"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

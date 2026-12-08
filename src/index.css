@@ -481,3 +481,13 @@ html.app-paused *::after {
 ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
 
+/* 万宝仙阁 · 左侧预览卡：桌面端高度跟随视口，五个 tab 共用同一套尺寸 */
+.wardrobe-hero-card {
+  min-height: 480px;
+}
+@media (min-width: 1024px) {
+  .wardrobe-hero-card {
+    height: clamp(480px, calc(100vh - 10rem), 900px);
+  }
+}
+

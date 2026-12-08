@@ -440,11 +440,18 @@ void main() {
   float yangHalf = smoothstep(-0.022, 0.022, sCurve);
   float seamGlow = exp(-abs(sCurve) * 44.0) * taijiMask;
   float taijiRim = exp(-abs(r - taijiR) * 48.0);
-  float eyeTopD = length(tc - vec2(0.0, taijiR * 0.5));
-  float eyeBotD = length(tc - vec2(0.0, -taijiR * 0.5));
-  float eyeTop = smoothstep(0.054, 0.034, eyeTopD);
-  float eyeTopRim = exp(-abs(eyeTopD - 0.044) * 58.0) * yangHalf;
-  float eyeBot = smoothstep(0.054, 0.034, eyeBotD);
+  // Yin-yang eyes belong in the ROUND HEAD of each fish, never the thin tail.
+  // The dividing S-curve is x = 0.5*R*sin(pi*y/R), NOT the x axis:
+  //   y=+0.5R -> ink fish spans x=[-0.866R, +0.5R]  (broad head, upper-left)
+  //   y=-0.5R -> gold fish spans x=[-0.5R, +0.866R] (broad head, lower-right)
+  // so the eye centres are (-0.18R, +0.5R) and (+0.18R, -0.5R).
+  // Placing them at (+/-0.5R, 0) puts both on the tapering tails.
+  float eyeInkHeadD  = length(tc - vec2(-taijiR * 0.18,  taijiR * 0.50)); // ink head  -> gold eye
+  float eyeGoldHeadD = length(tc - vec2( taijiR * 0.18, -taijiR * 0.50)); // gold head -> obsidian eye
+  float eyeInkHead  = smoothstep(0.058, 0.036, eyeInkHeadD);
+  float eyeGoldHead = smoothstep(0.058, 0.036, eyeGoldHeadD);
+  float eyeInkHeadRim  = exp(-abs(eyeInkHeadD  - 0.047) * 52.0) * (1.0 - yangHalf);
+  float eyeGoldHeadRim = exp(-abs(eyeGoldHeadD - 0.047) * 52.0) * yangHalf;
 
   // 3. Black-Gold Xiantian Eight Trigrams with gilded rim & SEQUENTIAL molten-gold ignition (黑金描边 + 顺序明灭!)
   vec2 bc = rot2d(-t * 0.08) * c;
@@ -545,9 +552,10 @@ void main() {
   vec3 yinFish  = colObsidian + colInkGold * qi * 0.65;
   vec3 yangFish = mix(colBronze, colGold, 0.66 + 0.14 * qi);
   vec3 taijiCol = mix(yinFish, yangFish, yangHalf);
-  taijiCol = mix(taijiCol, colObsidian, eyeTop * yangHalf);
-  taijiCol += colGold * eyeTopRim * 0.85;
-  taijiCol = mix(taijiCol, colGold, eyeBot * (1.0 - yangHalf));
+  taijiCol = mix(taijiCol, colGold, eyeInkHead * (1.0 - yangHalf));
+  taijiCol += colWhite * eyeInkHeadRim * 0.55;
+  taijiCol = mix(taijiCol, colObsidian, eyeGoldHead * yangHalf);
+  taijiCol += colGold * eyeGoldHeadRim * 0.80;
   color = mix(color, taijiCol, taijiMask * 0.92);
   color += colGold * seamGlow * 0.95 + colGold * taijiRim * 1.1;
   alpha = max(alpha, taijiMask * 0.92);

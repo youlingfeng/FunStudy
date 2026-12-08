@@ -1,0 +1,28 @@
+<view class="card">
+  <view class="title">FunStudy 小程序骨架</view>
+  <view class="subtitle">工程自检页 · 仅用于验证后端连通，正式页面后续替换</view>
+
+  <view class="label">当前后端地址</view>
+  <view class="value">{{apiBase}}</view>
+
+  <view class="label">本地存档</view>
+  <view class="value">{{profileSummary}}</view>
+
+  <view class="label">实时对战</view>
+  <view class="value">{{pvpEnabled ? '已启用' : '一期屏蔽（待 wss 域名备案）'}}</view>
+
+  <button class="btn" type="primary" loading="{{loading}}" bindtap="onCheckHealth">检测后端连接</button>
+  <button class="btn-secondary" loading="{{loading}}" bindtap="onLoginTest">测试登录接口</button>
+
+  <view class="label">检测结果</view>
+  <view class="value {{statusClass}}">{{status}}</view>
+  <view class="value">{{detail}}</view>
+</view>
+
+<view class="card">
+  <view class="title">下一步</view>
+  <view class="subtitle">1. 在 config/env.ts 填入服务器 IP 或备案域名</view>
+  <view class="subtitle">2. 真机调试时手机需与服务器网络互通</view>
+  <view class="subtitle">3. 题库与立绘走分包 / CDN，不进主包（主包上限 2MB）</view>
+  <view class="subtitle">4. 备案通过后把 urlCheck 改回 true 并配置合法域名</view>
+</view>
