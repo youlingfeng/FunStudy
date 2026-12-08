@@ -7,3 +7,7 @@ assets_originals
 *.log
 .env
 .env.*
+wechat
+project.config.json
+project.private.config.json
+.shot_*.png

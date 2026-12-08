@@ -27,3 +27,13 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# WeChat Mini-Program IDE configs (contain AppID & local developer settings) & build output
+project.config.json
+project.private.config.json
+**/project.config.json
+**/project.private.config.json
+wechat/miniprogram_npm/
+
+# Local temporary screenshots
+.shot_*.png
