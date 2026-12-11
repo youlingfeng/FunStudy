@@ -28,25 +28,12 @@ html.app-paused *::after {
   50% { transform: translate3d(0, -6px, 0); }
 }
 
-@keyframes hero-idle-right {
-  0%, 100% { transform: scaleX(-1) translate3d(0, 0px, 0); }
-  50% { transform: scaleX(-1) translate3d(0, -6px, 0); }
-}
-
 @keyframes hero-attack-left {
   0% { transform: translateX(0) scale(1); }
   25% { transform: translateX(-22px) rotate(-4deg) scale(0.98); }
   55% { transform: translateX(155px) rotate(6deg) scale(1.1); }
   80% { transform: translateX(120px) rotate(2deg) scale(1.04); }
   100% { transform: translateX(0) scale(1); }
-}
-
-@keyframes hero-attack-right {
-  0% { transform: scaleX(-1) translateX(0) scale(1); }
-  25% { transform: scaleX(-1) translateX(-22px) rotate(-4deg) scale(0.98); }
-  55% { transform: scaleX(-1) translateX(155px) rotate(6deg) scale(1.1); }
-  80% { transform: scaleX(-1) translateX(120px) rotate(2deg) scale(1.04); }
-  100% { transform: scaleX(-1) translateX(0) scale(1); }
 }
 
 @keyframes hero-ult-left {
@@ -57,14 +44,6 @@ html.app-paused *::after {
   100% { transform: translate(0, 0) scale(1); }
 }
 
-@keyframes hero-ult-right {
-  0% { transform: scaleX(-1) translate(0, 0) scale(1); }
-  25% { transform: scaleX(-1) translate(-18px, -28px) scale(1.08); }
-  55% { transform: scaleX(-1) translate(200px, -12px) scale(1.18); }
-  80% { transform: scaleX(-1) translate(150px, 0) scale(1.06); }
-  100% { transform: scaleX(-1) translate(0, 0) scale(1); }
-}
-
 @keyframes hero-hit-left {
   0% { transform: translateX(0); opacity: 1; }
   20% { transform: translateX(-28px) rotate(-8deg); opacity: 0.72; }
@@ -73,22 +52,9 @@ html.app-paused *::after {
   100% { transform: translateX(0); opacity: 1; }
 }
 
-@keyframes hero-hit-right {
-  0% { transform: scaleX(-1) translateX(0); opacity: 1; }
-  20% { transform: scaleX(-1) translateX(-28px) rotate(-8deg); opacity: 0.72; }
-  45% { transform: scaleX(-1) translateX(-12px) rotate(-3deg); opacity: 1; }
-  70% { transform: scaleX(-1) translateX(-20px) rotate(-5deg); opacity: 0.85; }
-  100% { transform: scaleX(-1) translateX(0); opacity: 1; }
-}
-
 @keyframes hero-defeat-left {
   0% { transform: translateY(0) rotate(0deg); opacity: 1; }
   100% { transform: translate(-36px, 34px) rotate(-28deg); opacity: 0.4; }
-}
-
-@keyframes hero-defeat-right {
-  0% { transform: scaleX(-1) translateY(0) rotate(0deg); opacity: 1; }
-  100% { transform: scaleX(-1) translate(-36px, 34px) rotate(-28deg); opacity: 0.4; }
 }
 
 /* Native left-facing Shanhaijing / Chaos Demon BOSS animations (no scaleX mirror!) */
@@ -144,12 +110,8 @@ html.app-paused *::after {
   50% { opacity: 1; }
 }
 
-.anim-liquid-gold {
-  background-size: 100% 100%;
-}
-
 .anim-liquid-wave {
-  animation: liquid-wave-drift 8.5s linear infinite;
+  animation: liquid-wave-drift 4.2s linear infinite;
 }
 
 .anim-liquid-tip {
@@ -162,26 +124,6 @@ html.app-paused *::after {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-/* ===== Underfoot Wind-Riding Flying Mount Hover & Cloud Stream ===== */
-@keyframes mount-hover-float {
-  0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-6px) scale(1.02); }
-}
-
-@keyframes wind-stream-pass {
-  0% { transform: translateX(18px); opacity: 0; }
-  30% { opacity: 0.85; }
-  100% { transform: translateX(-34px); opacity: 0; }
-}
-
-.anim-mount-hover {
-  animation: mount-hover-float 2.6s ease-in-out infinite;
-}
-
-.anim-wind-stream {
-  animation: wind-stream-pass 1.9s ease-out infinite;
 }
 
 @keyframes pet-float-left {
@@ -249,38 +191,6 @@ html.app-paused *::after {
 .anim-mote-rise { animation: mote-rise 2.4s ease-out infinite; }
 .anim-weapon-float { animation: weapon-float 2.6s ease-in-out infinite; }
 
-/* ===== Modular 2D Skeletal Arm & Ribbon Keyframes ===== */
-@keyframes arm-idle-sway {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(-4deg); }
-}
-
-@keyframes arm-slash-swing {
-  0% { transform: rotate(0deg); }
-  22% { transform: rotate(-48deg); }
-  55% { transform: rotate(52deg); }
-  78% { transform: rotate(34deg); }
-  100% { transform: rotate(0deg); }
-}
-
-@keyframes arm-ult-swing {
-  0% { transform: rotate(0deg); }
-  20% { transform: rotate(-72deg); }
-  50% { transform: rotate(64deg); }
-  75% { transform: rotate(42deg); }
-  100% { transform: rotate(0deg); }
-}
-
-@keyframes ribbon-wave {
-  0%, 100% { transform: skewX(0deg) translateY(0px); }
-  50% { transform: skewX(-5deg) translateY(-4px); }
-}
-
-.anim-arm-idle { animation: arm-idle-sway 2.8s ease-in-out infinite; }
-.anim-arm-slash { animation: arm-slash-swing 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.anim-arm-ult { animation: arm-ult-swing 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.anim-ribbon-wave { animation: ribbon-wave 3.2s ease-in-out infinite; }
-
 /* ===== Victory / Defeat / Breakthrough Celebration Keyframes ===== */
 @keyframes victory-pop {
   0% { opacity: 0; transform: scale(0.75) translateY(24px); }
@@ -297,15 +207,10 @@ html.app-paused *::after {
 .anim-defeat-sink { animation: defeat-sink 0.75s ease-out forwards; }
 
 .anim-idle-left { animation: hero-idle-left 2.8s ease-in-out infinite; }
-.anim-idle-right { animation: hero-idle-right 2.8s ease-in-out infinite; }
 .anim-attack-left { animation: hero-attack-left 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.anim-attack-right { animation: hero-attack-right 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .anim-ult-left { animation: hero-ult-left 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.anim-ult-right { animation: hero-ult-right 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .anim-hit-left { animation: hero-hit-left 0.46s ease-out forwards; }
-.anim-hit-right { animation: hero-hit-right 0.46s ease-out forwards; }
 .anim-defeat-left { animation: hero-defeat-left 0.7s ease-out forwards; }
-.anim-defeat-right { animation: hero-defeat-right 0.7s ease-out forwards; }
 .anim-pet-left { animation: pet-float-left 2.5s ease-in-out infinite; }
 .anim-pet-right { animation: pet-float-right 2.5s ease-in-out infinite; }
 .anim-pet-dash-left { animation: pet-dash-left 0.55s ease-out forwards; }
@@ -314,13 +219,6 @@ html.app-paused *::after {
 .anim-float-damage { animation: float-damage 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .anim-cutin { animation: cutin-slide 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .anim-pulse-aura { animation: pulse-aura 2.2s ease-in-out infinite; }
-
-/* ===== Unified Realm Domain Body Aura Shimmer ===== */
-@keyframes domain-body-aura {
-  0%, 100% { opacity: 0.1; }
-  55%      { opacity: 0.46; }
-}
-.anim-domain-body-aura { animation: domain-body-aura 7.2s ease-in-out infinite; }
 
 /* ===== BOSS 专属简洁妖气底光 ===== */
 @keyframes boss-aura-pulse {

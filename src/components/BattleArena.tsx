@@ -12,11 +12,15 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { CHARACTERS } from '../data/characters';
 import { ARENAS, getRealmByIndex, REALM_STAGES, XINMO_ARENA } from '../data/realms';
 import { XINMO_PHANTOM_NAME, XINMO_PHANTOM_SKIN } from '../data/xinmoPhantom';
+import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { DemonTrialIntro, DEMON_TRIAL_ART } from './DemonTrialIntro';
+import { DomainShaderCanvas } from './DomainShaderCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { RoundTimerDisplay } from './RoundTimerDisplay';
+import { TribulationStrikeOverlay } from './TribulationStrikeOverlay';
 import {
   applyDamageWithShield,
   buildAiOpponent,
@@ -37,10 +41,10 @@ import {
   createEnglishQuestionProvider,
   type SubjectQuestionProvider,
 } from '../engines/questionEngine';
+import { apiClient, type CloudProfilePayload } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
-import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { loadVocabBook } from '../engines/vocabLoader';
-import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
+import { useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
   BattleMode,
@@ -50,6 +54,7 @@ import type {
   FloatingTextItem,
   MatchSummary,
   MathGradeId,
+  SectTaskStartPayload,
   SubjectId,
   VocabBookId,
   VocabWord,
@@ -63,6 +68,7 @@ interface BattleArenaProps {
   mathGradeId: MathGradeId;
   arenaId: ArenaId;
   campaignConfig?: CampaignStageConfig | null;
+  sectTaskConfig?: SectTaskStartPayload | null;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
   onGuestLimitReached?: () => void;
@@ -81,6 +87,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   mathGradeId,
   arenaId,
   campaignConfig = null,
+  sectTaskConfig = null,
   onExit,
   onFinish,
   onGuestLimitReached,
@@ -95,17 +102,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     equippedWeaponId,
     equippedArtifactId,
     equippedPetId,
-    p2CharacterId,
     muted,
     toggleMute,
     mathCampaign,
     recordWrongWord,
     recordDemonTrialCorrect,
     saveCampaignCheckpoint,
+    saveMathCheckpoint,
+    resetMathCheckpoint,
     clearCampaignUnit,
     clearMathStage,
     applyMatchRewards,
-    incrementGuestAnswered,
+    authUser,
+    guestTrialMinutes,
+    guestTrialStartedAt,
+    ensureGuestTrialStarted,
+    getGuestRemainingMs,
+    isGuestLocked,
   } = useGameStore(
     useShallow((s) => ({
       playerName: s.playerName,
@@ -117,17 +130,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       equippedWeaponId: s.equippedWeaponId,
       equippedArtifactId: s.equippedArtifactId,
       equippedPetId: s.equippedPetId,
-      p2CharacterId: s.p2CharacterId,
       muted: s.muted,
       toggleMute: s.toggleMute,
       mathCampaign: s.mathCampaign,
       recordWrongWord: s.recordWrongWord,
       recordDemonTrialCorrect: s.recordDemonTrialCorrect,
       saveCampaignCheckpoint: s.saveCampaignCheckpoint,
+      saveMathCheckpoint: s.saveMathCheckpoint,
+      resetMathCheckpoint: s.resetMathCheckpoint,
       clearCampaignUnit: s.clearCampaignUnit,
       clearMathStage: s.clearMathStage,
       applyMatchRewards: s.applyMatchRewards,
-      incrementGuestAnswered: s.incrementGuestAnswered,
+      authUser: s.authUser,
+      guestTrialMinutes: s.guestTrialMinutes,
+      guestTrialStartedAt: s.guestTrialStartedAt,
+      ensureGuestTrialStarted: s.ensureGuestTrialStarted,
+      getGuestRemainingMs: s.getGuestRemainingMs,
+      isGuestLocked: s.isGuestLocked,
     }))
   );
 
@@ -148,12 +167,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
     let right: FighterProfile;
     if (mode === 'local_pvp') {
-      const p2SkinId = equippedSkins[p2CharacterId] ?? 'su_t1';
+      const pool = CHARACTERS.filter((c) => c.id !== equippedCharacterId);
+      const randChar = pool[Math.floor(Math.random() * pool.length)] ?? CHARACTERS[0];
       right = buildPlayerFighter({
         side: 'right',
-        displayName: '2P · 道友',
-        characterId: p2CharacterId,
-        skinId: p2SkinId,
+        displayName: `2P · ${randChar.name}`,
+        characterId: randChar.id,
+        skinId: equippedSkins[randChar.id] ?? randChar.defaultSkinId,
         weaponId: equippedWeaponId,
         artifactId: equippedArtifactId,
         petId: equippedPetId,
@@ -181,7 +201,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     equippedArtifactId,
     mathGradeId,
     mode,
-    p2CharacterId,
     playerName,
     realmIndex,
     subjectId,
@@ -252,6 +271,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     total: number;
   } | null>(null);
 
+  // Sect Task Challenge state (fixed N questions, accuracy >= passAccuracy earns stones & gacha tickets!)
+  const sectWordsRef = useRef<VocabWord[]>([]);
+  const sectIndexRef = useRef<number>(0);
+  const sectMetaRef = useRef<{ total: number; isMath: boolean } | null>(null);
+  const [sectProgress, setSectProgress] = useState<{ current: number; total: number } | null>(null);
+
   // Runtime HP / MP / Shield / Combo
   const [p1State, setP1State] = useState<FighterRuntime>({
     hp: p1Profile.maxHp,
@@ -277,6 +302,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [roundNum, setRoundNum] = useState(1);
   const [question, setQuestion] = useState<BattleQuestion | null>(null);
   const [phase, setPhase] = useState<'answering' | 'resolving' | 'ended'>('answering');
+  const phaseRef = useRef<'answering' | 'resolving' | 'ended'>('answering');
+  phaseRef.current = phase;
+  const hasAnsweredInSessionRef = useRef(false);
+  const savedMidExitRef = useRef(false);
   const [roundDurationMs, setRoundDurationMs] = useState(CHOICE_ROUND_SECONDS * 1000);
   const [p1Ans, setP1Ans] = useState<PlayerAnswer | null>(null);
   const [p2Ans, setP2Ans] = useState<PlayerAnswer | null>(null);
@@ -309,10 +338,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const resolvedRoundRef = useRef<boolean>(false);
   const aiTimeoutRef = useRef<number | null>(null);
   const stageTimeoutsRef = useRef<number[]>([]);
+  const battleVfxRef = useRef<BattleVfxHandle | null>(null);
 
   // 应劫而升：答过一半后，应劫邪魔被心魔虚影顶替（只触发一次）
   const [phantomShown, setPhantomShown] = useState(false);
   const [phantomFlash, setPhantomFlash] = useState(false);
+  // 应劫答错：触发图一同款赤金天雷劈落 + 劫云红灼
+  const [tribulationStrikeKey, setTribulationStrikeKey] = useState(0);
+  const [tribulationStrikeActive, setTribulationStrikeActive] = useState(false);
   useEffect(() => {
     if (mode !== 'tribulation' || phantomShown) return;
     const p = tribulationProgress;
@@ -335,37 +368,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     wrongReviewsThisMatch: [] as WrongQuestionReview[],
   });
 
-  // Canvas VFX setup
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const vfxRef = useRef<ArenaVfxEngine | null>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      canvas.width = parent.clientWidth;
-      canvas.height = parent.clientHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const engine = new ArenaVfxEngine(canvas, arena.particleColor, arena.particleShape);
-    if (mode === 'tribulation') {
-      const stormLvl = Math.min(9, p1Profile.realm.majorIndex + 1);
-      engine.setTribulationStorm(stormLvl, (lvl) => soundEngine.playThunder(lvl));
-    }
-    engine.start();
-    vfxRef.current = engine;
-
-    return () => {
-      window.removeEventListener('resize', resize);
-      engine.stop();
-      vfxRef.current = null;
-    };
-  }, [arena, mode, p1Profile.realm.majorIndex]);
-
   useEffect(() => {
     return () => {
       if (aiTimeoutRef.current) window.clearTimeout(aiTimeoutRef.current);
@@ -380,6 +382,45 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const storeSnap = useGameStore.getState();
       const wrongWords = storeSnap.wrongWords;
       const tribulationWrongQueue = storeSnap.tribulationWrongQueue;
+      // 0. 宗门答题挑战任务 (Sect Task Challenge)
+      if (mode === 'sect_task' && sectTaskConfig) {
+        const isMath = sectTaskConfig.subjectId === 'math';
+        const totalQ = Math.max(
+          1,
+          isMath ? sectTaskConfig.questionCount : sectTaskConfig.words.length || sectTaskConfig.questionCount
+        );
+        sectIndexRef.current = 0;
+        sectMetaRef.current = { total: totalQ, isMath };
+        setSectProgress({ current: 0, total: totalQ });
+        setP2State({
+          hp: totalQ * 20,
+          maxHp: totalQ * 20,
+          mp: 0,
+          shield: 0,
+          combo: 0,
+        });
+        setP1State((prev) => ({
+          ...prev,
+          hp: Math.max(200, totalQ * 20),
+          maxHp: Math.max(200, totalQ * 20),
+        }));
+
+        if (isMath) {
+          sectWordsRef.current = [];
+          providerRef.current = createPrimaryMathQuestionProvider(sectTaskConfig.mathGradeId);
+        } else {
+          const fullBook = await loadVocabBook(sectTaskConfig.bookId, 0);
+          if (cancelled) return;
+          campaignFullPoolRef.current = fullBook;
+          sectWordsRef.current =
+            sectTaskConfig.words.length > 0 ? [...sectTaskConfig.words] : fullBook.slice(0, totalQ);
+          providerRef.current = createEnglishQuestionProvider(sectTaskConfig.bookId, sectWordsRef.current);
+        }
+        setLoadedWordCount(totalQ);
+        setVocabReady(true);
+        return;
+      }
+
       // 1. 应劫而升 (Tribulation): include all campaign mistakes first, pad to >= 20 (scales with realm), 0-tolerance!
       if (mode === 'tribulation') {
         const curRealm = getRealmByIndex(realmIndex);
@@ -488,24 +529,75 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         return;
       }
 
-      // 2. Primary Math Single-Player Campaign (15 questions per stage, or wrong-question retry round!)
+      // 2. Primary Math Single-Player Campaign (15 questions per stage, wrong-question retry, or mid-exit resume!)
       if (subjectId === 'math' && bookId !== 'wrong_words') {
         providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
         if (mode === 'ai') {
-          const retryQs = campaignConfig?.retryMathQuestions ?? [];
-          mathRetryQuestionsRef.current = retryQs.length > 0 ? [...retryQs] : [];
-          mathWrongQuestionsRef.current = [];
-          const stageNum = retryQs.length > 0 && campaignConfig ? campaignConfig.unit : currentMathStage;
-          const totalQ = retryQs.length > 0 ? retryQs.length : 15;
-          mathCampaignRef.current = { stage: stageNum, total: totalQ, current: 0 };
-          setMathCampaignProgress({ stage: stageNum, current: 0, total: totalQ });
-          setP2State({
-            hp: totalQ * 20,
-            maxHp: totalQ * 20,
-            mp: 0,
-            shield: 0,
-            combo: 0,
-          });
+          const savedMathCp = storeSnap.mathCampaign?.[mathGradeId]?.checkpoint;
+          const retryQs =
+            campaignConfig?.retryMathQuestions?.length
+              ? campaignConfig.retryMathQuestions
+              : savedMathCp && savedMathCp.stage === currentMathStage && savedMathCp.retryMathQuestions?.length
+                ? savedMathCp.retryMathQuestions
+                : [];
+          if (retryQs.length > 0) {
+            mathRetryQuestionsRef.current = [...retryQs];
+            mathWrongQuestionsRef.current = [];
+            const stageNum =
+              campaignConfig?.retryMathQuestions?.length && campaignConfig
+                ? campaignConfig.unit
+                : currentMathStage;
+            const totalQ = retryQs.length;
+            mathCampaignRef.current = { stage: stageNum, total: totalQ, current: 0 };
+            setMathCampaignProgress({ stage: stageNum, current: 0, total: totalQ });
+            setP2State({
+              hp: totalQ * 20,
+              maxHp: totalQ * 20,
+              mp: 0,
+              shield: 0,
+              combo: 0,
+            });
+          } else if (
+            savedMathCp &&
+            savedMathCp.stage === currentMathStage &&
+            (savedMathCp.resumeIndex > 0 || savedMathCp.wrongCount > 0)
+          ) {
+            const totalQ = Math.max(1, savedMathCp.totalQuestions || 15);
+            const safeStart = Math.min(Math.max(0, savedMathCp.resumeIndex), totalQ - 1);
+            const restoredWrong = Math.min(CAMPAIGN_MAX_WRONG - 1, Math.max(0, savedMathCp.wrongCount || 0));
+            mathRetryQuestionsRef.current = [];
+            mathWrongQuestionsRef.current = [...(savedMathCp.wrongQuestionsSoFar ?? [])];
+            statsRef.current.p1Wrong = restoredWrong;
+            setCampaignWrongCount(restoredWrong);
+            mathCampaignRef.current = { stage: currentMathStage, total: totalQ, current: safeStart };
+            setMathCampaignProgress({ stage: currentMathStage, current: safeStart, total: totalQ });
+            setP2State({
+              hp: Math.max(20, (totalQ - safeStart) * 20),
+              maxHp: totalQ * 20,
+              mp: 0,
+              shield: 0,
+              combo: 0,
+            });
+            if (restoredWrong > 0) {
+              setP1State((prev) => ({
+                ...prev,
+                hp: Math.max(50, (CAMPAIGN_MAX_WRONG - restoredWrong) * 50),
+              }));
+            }
+          } else {
+            mathRetryQuestionsRef.current = [];
+            mathWrongQuestionsRef.current = [];
+            const totalQ = 15;
+            mathCampaignRef.current = { stage: currentMathStage, total: totalQ, current: 0 };
+            setMathCampaignProgress({ stage: currentMathStage, current: 0, total: totalQ });
+            setP2State({
+              hp: totalQ * 20,
+              maxHp: totalQ * 20,
+              mp: 0,
+              shield: 0,
+              combo: 0,
+            });
+          }
         }
         setLoadedWordCount(0);
         setVocabReady(true);
@@ -534,6 +626,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         campaignFullPoolRef.current = fullBook;
         campaignIndexRef.current = safeStart;
         setCampaignProgress({ current: safeStart, total: unitWords.length });
+
+        const savedCp = storeSnap.englishCampaign?.[campaignConfig.bookId]?.checkpoints?.[campaignConfig.unit];
+        if (!campaignConfig.retryWrongWords?.length && savedCp?.isManualExit) {
+          const restoredWrong = Math.min(CAMPAIGN_MAX_WRONG - 1, Math.max(0, savedCp.wrongCount ?? 0));
+          statsRef.current.p1Wrong = restoredWrong;
+          statsRef.current.wrongWordsThisMatch = [...(savedCp.wrongWordsSoFar ?? [])];
+          setCampaignWrongCount(restoredWrong);
+          if (restoredWrong > 0) {
+            setP1State((prev) => ({
+              ...prev,
+              hp: Math.max(50, (CAMPAIGN_MAX_WRONG - restoredWrong) * 50),
+            }));
+          }
+        }
 
         const stageMaxHp = Math.max(20, unitWords.length * 20);
         const stageStartHp = Math.max(20, (unitWords.length - safeStart) * 20);
@@ -576,8 +682,158 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     mathGradeId,
     mode,
     realmIndex,
+    sectTaskConfig,
     selectedUnit,
     subjectId,
+  ]);
+
+  const saveMidCampaignProgress = useCallback(() => {
+    if (phaseRef.current === 'ended' || savedMidExitRef.current) return;
+
+    // English single-player campaign mid-exit checkpoint
+    if (campaignConfig && mode === 'ai' && subjectId === 'english' && campaignWordsRef.current.length > 0) {
+      if (campaignConfig.retryWrongWords && campaignConfig.retryWrongWords.length > 0) {
+        const curIdx = campaignIndexRef.current;
+        const remaining: VocabWord[] = [];
+        const seen = new Set<string>();
+        for (const w of campaignWordsRef.current.slice(curIdx)) {
+          if (!seen.has(w.id)) {
+            seen.add(w.id);
+            remaining.push(w);
+          }
+        }
+        for (const w of statsRef.current.wrongWordsThisMatch) {
+          if (!seen.has(w.id)) {
+            seen.add(w.id);
+            remaining.push(w);
+          }
+        }
+        if (remaining.length > 0) {
+          savedMidExitRef.current = true;
+          saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+            resumeIndex: 0,
+            failedWord: remaining[0].word,
+            failedMeaning: remaining[0].meaning,
+            totalWords: remaining.length,
+            retryWrongWords: remaining,
+            isManualExit: true,
+          });
+        }
+        return;
+      }
+
+      const curIdx = campaignIndexRef.current;
+      const totalW = campaignWordsRef.current.length;
+      if (curIdx > 0 || statsRef.current.p1Wrong > 0) {
+        const clampedIdx = Math.min(curIdx, totalW - 1);
+        const curWord = campaignWordsRef.current[clampedIdx];
+        savedMidExitRef.current = true;
+        saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+          resumeIndex: clampedIdx,
+          failedWord: curWord.word,
+          failedMeaning: curWord.meaning,
+          totalWords: totalW,
+          isManualExit: true,
+          wrongCount: statsRef.current.p1Wrong,
+          wrongWordsSoFar: [...statsRef.current.wrongWordsThisMatch],
+        });
+      }
+      return;
+    }
+
+    // Primary Math single-player campaign mid-exit checkpoint
+    if (mathCampaignRef.current && mode === 'ai' && subjectId === 'math') {
+      const mc = mathCampaignRef.current;
+      if (mathRetryQuestionsRef.current.length > 0) {
+        const remainingQs: BattleQuestion[] = [];
+        const seen = new Set<string>();
+        for (const qItem of mathRetryQuestionsRef.current.slice(mc.current)) {
+          if (!seen.has(qItem.id)) {
+            seen.add(qItem.id);
+            remainingQs.push(qItem);
+          }
+        }
+        for (const qItem of mathWrongQuestionsRef.current) {
+          if (!seen.has(qItem.id)) {
+            seen.add(qItem.id);
+            remainingQs.push(qItem);
+          }
+        }
+        if (remainingQs.length > 0) {
+          savedMidExitRef.current = true;
+          saveMathCheckpoint(mathGradeId, {
+            stage: mc.stage,
+            resumeIndex: 0,
+            totalQuestions: remainingQs.length,
+            wrongCount: 0,
+            retryMathQuestions: remainingQs,
+            isManualExit: true,
+          });
+        }
+        return;
+      }
+
+      if (mc.current > 0 || statsRef.current.p1Wrong > 0) {
+        const clampedIdx = Math.min(mc.current, mc.total - 1);
+        savedMidExitRef.current = true;
+        saveMathCheckpoint(mathGradeId, {
+          stage: mc.stage,
+          resumeIndex: clampedIdx,
+          totalQuestions: mc.total,
+          wrongCount: statsRef.current.p1Wrong,
+          wrongQuestionsSoFar: [...mathWrongQuestionsRef.current],
+          isManualExit: true,
+        });
+      }
+    }
+  }, [campaignConfig, mathGradeId, mode, saveCampaignCheckpoint, saveMathCheckpoint, subjectId]);
+
+  const handleExitBattle = useCallback(() => {
+    saveMidCampaignProgress();
+    onExit();
+  }, [onExit, saveMidCampaignProgress]);
+
+  // Preserve mid-campaign progress on browser refresh/close if player answered at least one question
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      if (hasAnsweredInSessionRef.current) {
+        saveMidCampaignProgress();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      if (hasAnsweredInSessionRef.current) {
+        saveMidCampaignProgress();
+      }
+    };
+  }, [saveMidCampaignProgress]);
+
+  // Start guest trial timer & enforce time-based guest expiry during battle
+  useEffect(() => {
+    if (authUser) return;
+    ensureGuestTrialStarted();
+    if (!onGuestLimitReached) return;
+    const remMs = getGuestRemainingMs();
+    if (remMs <= 0) {
+      saveMidCampaignProgress();
+      onGuestLimitReached();
+      return;
+    }
+    const t = window.setTimeout(() => {
+      if (phaseRef.current === 'ended') return;
+      saveMidCampaignProgress();
+      onGuestLimitReached();
+    }, remMs + 50);
+    return () => window.clearTimeout(t);
+  }, [
+    authUser,
+    ensureGuestTrialStarted,
+    getGuestRemainingMs,
+    guestTrialMinutes,
+    guestTrialStartedAt,
+    onGuestLimitReached,
+    saveMidCampaignProgress,
   ]);
 
   const pushFloatingText = useCallback(
@@ -605,11 +861,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       if (!provider) return;
 
       // Determine whether this round should trigger "单词拼写斩杀"
+      const effectivePref =
+        mode === 'sect_task' && sectTaskConfig && sectTaskConfig.questionPref !== 'follow_player'
+          ? sectTaskConfig.questionPref
+          : questionPreference;
       let shouldSpell = false;
       if (mode !== 'local_pvp') {
-        if (questionPreference === 'pure_spell') {
+        if (effectivePref === 'pure_spell') {
           shouldSpell = true;
-        } else if (questionPreference === 'execute_spell') {
+        } else if (effectivePref === 'execute_spell') {
           const oppLowHp = p2Ref.current.hp / p2Ref.current.maxHp <= 0.35;
           const ultReady = p1Ref.current.mp >= 100;
           const periodicTrial = nextRoundNumber > 1 && nextRoundNumber % 4 === 0;
@@ -620,7 +880,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const isMathSubject = provider.subjectId === 'math';
       const executeMode = isMathSubject ? 'math_execute' : 'spell_execute';
       let q: BattleQuestion;
-      if (mode === 'tribulation' && tribulationMetaRef.current) {
+      if (mode === 'sect_task' && sectMetaRef.current) {
+        const meta = sectMetaRef.current;
+        const idx = sectIndexRef.current;
+        setSectProgress({ current: Math.min(idx, meta.total - 1), total: meta.total });
+        if (!meta.isMath && sectWordsRef.current.length > 0) {
+          const targetWord = sectWordsRef.current[Math.min(idx, sectWordsRef.current.length - 1)];
+          q = buildEnglishQuestionForWord(
+            targetWord,
+            campaignFullPoolRef.current,
+            shouldSpell ? 'spell_execute' : undefined
+          );
+        } else {
+          q = provider.generateQuestion(
+            usedWordIdsRef.current,
+            shouldSpell ? executeMode : undefined
+          );
+        }
+      } else if (mode === 'tribulation' && tribulationMetaRef.current) {
         const meta = tribulationMetaRef.current;
         const idx = tribulationIndexRef.current;
         setTribulationProgress({
@@ -727,7 +1004,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }, aiPick.delayMs);
       }
     },
-    [campaignConfig, mode, p2Profile, questionPreference]
+    [campaignConfig, mode, p2Profile, questionPreference, sectTaskConfig]
   );
 
   // Kick off round 1 as soon as vocab finishes loading
@@ -749,9 +1026,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const isCampaignMode = Boolean(
         (campaignConfig && campaignWordsRef.current.length > 0) || mathCampaignRef.current
       );
-      const guestCountAfter = incrementGuestAnswered();
-      const hitGuestLimit =
-        !useGameStore.getState().authUser && guestCountAfter >= GUEST_FREE_QUESTION_LIMIT;
+      hasAnsweredInSessionRef.current = true;
+      const hitGuestLimit = isGuestLocked();
       let campaignTargetBossHp: number | null = null;
       let campaignTargetP1Hp: number | null = null;
       let campaignInstantFail = false;
@@ -761,7 +1037,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (statsRef.current.p1FastestMs === null || ans1.elapsedMs < statsRef.current.p1FastestMs) {
           statsRef.current.p1FastestMs = ans1.elapsedMs;
         }
-        if (mode === 'tribulation' && tribulationMetaRef.current) {
+        if (mode === 'sect_task' && sectMetaRef.current) {
+          const nextIdx = sectIndexRef.current + 1;
+          sectIndexRef.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (sectMetaRef.current.total - nextIdx) * 20);
+        } else if (mode === 'tribulation' && tribulationMetaRef.current) {
           const nextIdx = tribulationIndexRef.current + 1;
           tribulationIndexRef.current = nextIdx;
           campaignTargetBossHp = Math.max(0, (tribulationMetaRef.current.total - nextIdx) * 20);
@@ -825,9 +1105,26 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           statsRef.current.wrongWordsThisMatch.push(q.sourceWord);
         }
         recordWrongWord(q.sourceWord, userAnswerText);
-        if (mode === 'tribulation') {
-          vfxRef.current?.triggerTribulationStrike(0.24);
+        if (mode === 'sect_task' && sectMetaRef.current) {
+          const nextIdx = sectIndexRef.current + 1;
+          sectIndexRef.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (sectMetaRef.current.total - nextIdx) * 20);
+          campaignTargetP1Hp = Math.max(20, p1Ref.current.hp - 15);
+        } else if (mode === 'tribulation') {
+          soundEngine.playThunder(Math.min(9, p1Profile.realm.majorIndex + 1));
           triggerShake();
+          setTribulationStrikeKey((k) => k + 1);
+          setTribulationStrikeActive(true);
+          stageTimeoutsRef.current.push(
+            window.setTimeout(() => {
+              triggerShake();
+            }, 430)
+          );
+          stageTimeoutsRef.current.push(
+            window.setTimeout(() => {
+              setTribulationStrikeActive(false);
+            }, 1420)
+          );
           campaignInstantFail = true;
         } else if (campaignConfig && campaignWordsRef.current.length > 0) {
           const curIdx = campaignIndexRef.current;
@@ -975,6 +1272,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             if (remainingWrongQs.length > 0) {
               // 小学数学闯关同理：有错题须复闯把错题全部答对才能正式通关！
               stageNeedsWrongRetry = true;
+              saveMathCheckpoint(mathGradeId, {
+                stage: mc.stage,
+                resumeIndex: 0,
+                totalQuestions: remainingWrongQs.length,
+                wrongCount: 0,
+                retryMathQuestions: remainingWrongQs,
+                isManualExit: false,
+              });
               campaignInfo = {
                 subjectId: 'math',
                 bookId: 'primary',
@@ -1004,6 +1309,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               };
             }
           } else {
+            resetMathCheckpoint(mathGradeId);
             campaignInfo = {
               subjectId: 'math',
               bookId: 'primary',
@@ -1031,7 +1337,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 : 55 + statsRef.current.p1MaxCombo * 4;
 
         const rewardRes =
-          mode === 'local_pvp'
+          mode === 'local_pvp' || mode === 'sect_task'
             ? { brokeThroughTo: undefined, failCountAfter: 0, cooldownUntil: null }
             : applyMatchRewards({
                 won: effectiveWin,
@@ -1072,7 +1378,81 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               }
             : undefined;
 
-        const endT = window.setTimeout(() => {
+        const endT = window.setTimeout(async () => {
+          if (mode === 'sect_task' && sectTaskConfig) {
+            const totalQ = sectMetaRef.current?.total ?? sectTaskConfig.questionCount;
+            const curStore = useGameStore.getState();
+            let sectTaskInfo: MatchSummary['sectTaskInfo'] = {
+              taskId: sectTaskConfig.taskId,
+              sectName: sectTaskConfig.sectName,
+              title: sectTaskConfig.title,
+              levelSummary: sectTaskConfig.levelSummary,
+              passed:
+                Math.round((statsRef.current.p1Correct / Math.max(1, totalQ)) * 100) >=
+                sectTaskConfig.passAccuracy,
+              accuracy: Math.round((statsRef.current.p1Correct / Math.max(1, totalQ)) * 100),
+              passAccuracy: sectTaskConfig.passAccuracy,
+              stonesAwarded: 0,
+              ticketsAwarded: 0,
+              rewardClaimedNow: false,
+            };
+            if (curStore.authToken && curStore.authUser) {
+              try {
+                const subRes = await apiClient.submitSectTask(
+                  curStore.authToken,
+                  sectTaskConfig.taskId,
+                  {
+                    correctCount: statsRef.current.p1Correct,
+                    totalCount: totalQ,
+                    subjectId: sectTaskConfig.subjectId,
+                    levelSummary: sectTaskConfig.levelSummary,
+                  }
+                );
+                sectTaskInfo = {
+                  taskId: sectTaskConfig.taskId,
+                  sectName: sectTaskConfig.sectName,
+                  title: sectTaskConfig.title,
+                  levelSummary: sectTaskConfig.levelSummary,
+                  passed: subRes.passed,
+                  accuracy: subRes.accuracy,
+                  passAccuracy: subRes.passAccuracy,
+                  stonesAwarded: subRes.stonesAwarded,
+                  ticketsAwarded: subRes.ticketsAwarded,
+                  rewardClaimedNow: subRes.rewardClaimedNow,
+                  alreadyClaimedBefore: subRes.alreadyClaimedBefore,
+                  dailyLimitReached: subRes.dailyLimitReached,
+                  dailyLimit: subRes.dailyLimit,
+                };
+                if (subRes.updatedProfile) {
+                  curStore.setAuthSession(
+                    curStore.authToken,
+                    curStore.authUser,
+                    subRes.updatedProfile as unknown as CloudProfilePayload
+                  );
+                }
+              } catch {
+                // Keep local accuracy summary if network fails
+              }
+            }
+            onFinish({
+              mode,
+              winner: sectTaskInfo.passed ? 'p1' : 'p2',
+              totalRounds: roundNum,
+              p1Correct: statsRef.current.p1Correct,
+              p1Wrong: statsRef.current.p1Wrong,
+              p1MaxCombo: statsRef.current.p1MaxCombo,
+              p1FastestMs: statsRef.current.p1FastestMs,
+              expGained: 0,
+              stonesGained: sectTaskInfo.stonesAwarded,
+              wrongWordsThisMatch: statsRef.current.wrongWordsThisMatch,
+              wrongReviewsThisMatch: statsRef.current.wrongReviewsThisMatch,
+              opponentName: `${sectTaskConfig.sectName} · 演武傀儡`,
+              opponentRealm: sectTaskConfig.levelSummary,
+              sectTaskInfo,
+            });
+            return;
+          }
+
           onFinish({
             mode,
             winner,
@@ -1092,7 +1472,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             campaignInfo,
             tribulationInfo,
           });
-        }, 1250);
+        }, mode === 'tribulation' && winner === 'p2' ? 1420 : 1250);
         stageTimeoutsRef.current.push(endT);
       };
 
@@ -1140,6 +1520,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           stageTimeoutsRef.current.push(nextT);
           return;
         }
+        if (mode === 'sect_task' && campaignTargetBossHp === 0) {
+          curP2 = { ...curP2, hp: 0 };
+          setP1State(curP1);
+          setP2State(curP2);
+          if (q.speakText) soundEngine.speakWord(q.speakText);
+          finishMatch('p1');
+          return;
+        }
         pushFloatingText('left', '招式落空', 'miss');
         pushFloatingText('right', '招式落空', 'miss');
         setP1State(curP1);
@@ -1148,6 +1536,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
         const nextT = window.setTimeout(() => {
           if (hitGuestLimit && onGuestLimitReached) {
+            saveMidCampaignProgress();
             onGuestLimitReached();
             return;
           }
@@ -1197,28 +1586,20 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             soundEngine.playSlash(action.isCrit);
           }
 
-          vfxRef.current?.triggerAttack(
-            action.attacker,
-            atkProfile.skin.palette,
-            action.isCrit || Boolean(action.isSpellExecute),
-            action.isUltimate || Boolean(action.isSpellExecute),
-            atkProfile.skin.vfxTier,
-            atkProfile.weapon?.effectType ?? atkProfile.artifact?.effectType ?? 'sword_beam'
-          );
-          if (atkProfile.weapon && atkProfile.artifact && !action.isUltimate) {
-            const artEff = atkProfile.artifact.effectType;
-            stageTimeoutsRef.current.push(
-              window.setTimeout(() => {
-                vfxRef.current?.triggerAttack(
-                  action.attacker,
-                  atkProfile.skin.palette,
-                  false,
-                  false,
-                  atkProfile.skin.vfxTier,
-                  artEff
-                );
-              }, 140)
-            );
+          if (action.isUltimate) {
+            const ultEl = atkProfile.boss
+              ? atkProfile.boss.palette.vfxType
+              : atkProfile.character.ultimate.vfxType;
+            battleVfxRef.current?.triggerUltimate(action.attacker, ultEl);
+          } else if (action.isSpellExecute) {
+            battleVfxRef.current?.triggerSpellExecute(action.attacker);
+          } else if (atkProfile.boss) {
+            battleVfxRef.current?.triggerBossAttack(action.attacker, action.isCrit);
+          } else {
+            battleVfxRef.current?.triggerSwordAttack(action.attacker, {
+              combo: action.comboAfter,
+              isCrit: action.isCrit,
+            });
           }
 
           const tHit = window.setTimeout(() => {
@@ -1309,9 +1690,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       : `${atkProfile.weapon?.effectName ?? '灵气剑诀'}`
             );
 
-            // Trigger Spirit Pet visual assist!
+            // Trigger Spirit Pet visual dash!
             if (action.petAssist) {
-              const pa = action.petAssist;
               if (isLeftAtk) {
                 setP1PetDash(true);
                 stageTimeoutsRef.current.push(window.setTimeout(() => setP1PetDash(false), 580));
@@ -1319,34 +1699,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 setP2PetDash(true);
                 stageTimeoutsRef.current.push(window.setTimeout(() => setP2PetDash(false), 580));
               }
-              vfxRef.current?.triggerPetAssist(action.attacker, pa.pet);
-              if (pa.damage > 0) {
-                stageTimeoutsRef.current.push(
-                  window.setTimeout(() => {
-                    pushFloatingText(
-                      action.defender,
-                      `-${pa.damage}`,
-                      'pet',
-                      `🐾 ${pa.pet.name}·${pa.pet.skillName}`
-                    );
-                  }, 170)
-                );
-              }
-              if (pa.heal > 0) {
-                pushFloatingText(action.attacker, `+${pa.heal}`, 'heal', `🐾 ${pa.pet.name}回春`);
-              }
-              if (pa.shield > 0) {
-                pushFloatingText(action.attacker, `护盾 +${pa.shield}`, 'shield', `🐾 ${pa.pet.name}护体`);
-              }
-            }
-
-            if (action.healAmount > 0) {
-              vfxRef.current?.spawnHealAura(action.attacker, '#34d399');
-              pushFloatingText(action.attacker, `+${action.healAmount}`, 'heal', '绝学回春');
-            }
-            if (action.shieldGained > 0) {
-              vfxRef.current?.spawnHealAura(action.attacker, '#a78bfa');
-              pushFloatingText(action.attacker, `护盾 +${action.shieldGained}`, 'shield', '绝学护体');
             }
 
             const tRecover = window.setTimeout(() => {
@@ -1370,6 +1722,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const scheduleNextOrGate = () => {
         const nextT = window.setTimeout(() => {
           if (hitGuestLimit && onGuestLimitReached) {
+            saveMidCampaignProgress();
             onGuestLimitReached();
             return;
           }
@@ -1409,7 +1762,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       campaignConfig,
       clearCampaignUnit,
       clearMathStage,
-      incrementGuestAnswered,
+      isGuestLocked,
       mathGradeId,
       mode,
       onFinish,
@@ -1419,8 +1772,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       pushFloatingText,
       recordDemonTrialCorrect,
       recordWrongWord,
+      resetMathCheckpoint,
       roundNum,
       saveCampaignCheckpoint,
+      saveMathCheckpoint,
+      saveMidCampaignProgress,
+      sectTaskConfig,
       startNextRound,
       triggerShake,
     ]
@@ -1900,7 +2257,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
               <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-amber-400/40 text-xs font-serif-sc font-bold text-amber-300 shadow whitespace-nowrap">
-                {mode === 'tribulation' && tribulationProgress
+                {mode === 'sect_task' && sectTaskConfig && sectProgress
+                  ? `🏛 ${sectTaskConfig.title} · ${sectProgress.current + 1}/${sectProgress.total} 题 · 达标 ≥${sectTaskConfig.passAccuracy}%`
+                  : mode === 'tribulation' && tribulationProgress
                   ? `⚡ 应劫而升 · ${tribulationProgress.current + 1}/${tribulationProgress.total} 题${tribulationProgress.wrongIncluded > 0 ? `（含${tribulationProgress.wrongIncluded}错题）` : ''}`
                   : campaignConfig && subjectId === 'english' && campaignProgress
                     ? `第 ${campaignConfig.unit} 关${campaignConfig.retryWrongWords?.length ? ' · 错题清剿' : ''} · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
@@ -1909,8 +2268,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       : `第 ${roundNum} 回合`}
               </div>
               <button
-                onClick={onExit}
-                title="退出战斗"
+                onClick={handleExitBattle}
+                title={
+                  (campaignConfig && subjectId === 'english') || mathCampaignProgress
+                    ? '退出战斗（自动保存当前闯关进度）'
+                    : '退出战斗'
+                }
                 className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 border border-slate-700/70 transition cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -2030,9 +2393,32 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <img
           src={arena.imageUrl}
           alt={arena.name}
-          className="absolute inset-0 w-full h-full object-cover object-center brightness-[0.82]"
+          className={`absolute inset-0 w-full h-full object-cover object-center ${
+            mode === 'tribulation' ? 'brightness-[0.52]' : 'brightness-[0.82]'
+          }`}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-slate-950/55" />
+        {/* 渡劫高空 · 图二同款 3D 螺旋深蓝劫云漩涡（答错瞬间转为红暗灼亮） */}
+        {mode === 'tribulation' && (
+          <div className="absolute inset-0 z-[2] pointer-events-none">
+            <DomainShaderCanvas
+              kind="thunder"
+              variant="tribulation_sky"
+              strikeIntensity={tribulationStrikeActive ? 1 : 0}
+              className="w-full h-full"
+            />
+          </div>
+        )}
+        <div className="absolute inset-0 z-[3] bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-slate-950/45 pointer-events-none" />
+        {/* 渡劫答错 · 图一同款炽白赤金主雷柱 + 红灼雷云壁 + 分叉电弧直劈主角 */}
+        {mode === 'tribulation' && tribulationStrikeActive && (
+          <div className="absolute inset-0 z-[25] pointer-events-none">
+            <TribulationStrikeOverlay
+              key={tribulationStrikeKey}
+              targetX={0.22}
+              durationMs={1350}
+            />
+          </div>
+        )}
 
         {/* Arena Name Badge */}
         <div className="absolute top-3 left-4 z-10 flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/65 backdrop-blur-md border border-white/10 text-xs text-slate-200">
@@ -2228,10 +2614,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 z-20 w-full h-full pointer-events-none"
-        />
+        {/* 战斗纯有机 WebGL 特效层：五彩琉璃发光飞剑 / 连击多剑 / 拼写心算巨剑斩杀 / 7 大门派绝学奥义 / BOSS 妖焰 */}
+        <div className="absolute inset-0 z-[22] pointer-events-none">
+          <BattleVfxCanvas ref={battleVfxRef} />
+        </div>
 
         {/* FLOATING DAMAGE POPUPS */}
         <div className="absolute inset-0 z-30 pointer-events-none">

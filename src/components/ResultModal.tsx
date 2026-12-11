@@ -67,10 +67,14 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               isP1Win ? 'text-amber-200' : 'text-rose-200'
             }`}
           >
-            {tribInfo
-              ? tribInfo.passed
-                ? '应劫而升 · 破境飞升！'
-                : '应劫失败 · 天雷破体'
+            {summary.sectTaskInfo
+              ? summary.sectTaskInfo.passed
+                ? '宗门挑战 · 圆满达标！'
+                : '宗门挑战 · 暂未达标'
+              : tribInfo
+                ? tribInfo.passed
+                  ? '应劫而升 · 破境飞升！'
+                  : '应劫失败 · 天雷破体'
               : summary.campaignInfo
                 ? summary.campaignInfo.cleared
                   ? `第 ${summary.campaignInfo.unit} 关 · 斩魔通关！`
@@ -88,6 +92,27 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           <p className="text-xs text-slate-300 mt-1">
             对手：{summary.opponentName}（{summary.opponentRealm}） · 共历 {summary.totalRounds} 回合
           </p>
+
+          {summary.sectTaskInfo && (
+            <div
+              className={`mt-3 inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full text-xs sm:text-sm font-extrabold shadow-lg ${
+                summary.sectTaskInfo.passed
+                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-300 text-slate-950'
+                  : 'bg-amber-500/25 border border-amber-400/70 text-amber-200'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              {summary.sectTaskInfo.passed
+                ? summary.sectTaskInfo.rewardClaimedNow
+                  ? `【${summary.sectTaskInfo.title}】正确率 ${summary.sectTaskInfo.accuracy}% 达标！已发放 +${summary.sectTaskInfo.stonesAwarded} 灵石${summary.sectTaskInfo.ticketsAwarded > 0 ? ` · +${summary.sectTaskInfo.ticketsAwarded} 天机签` : ''}！`
+                  : summary.sectTaskInfo.alreadyClaimedBefore
+                    ? `【${summary.sectTaskInfo.title}】正确率 ${summary.sectTaskInfo.accuracy}% 再次达标（该任务奖励已领取过）`
+                    : summary.sectTaskInfo.dailyLimitReached
+                      ? `【${summary.sectTaskInfo.title}】已达标（今日宗门领奖次数已达上限 ${summary.sectTaskInfo.dailyLimit ?? 3} 次）`
+                      : `【${summary.sectTaskInfo.title}】正确率 ${summary.sectTaskInfo.accuracy}% 达标完成！`
+                : `正确率 ${summary.sectTaskInfo.accuracy}%，需达到 ≥ ${summary.sectTaskInfo.passAccuracy}% 方可领取奖励，返回宗门可重新挑战！`}
+            </div>
+          )}
 
           {summary.campaignInfo && (
             <div

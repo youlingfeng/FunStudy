@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flame, LogOut, Sparkles, Swords, Volume2, VolumeX, Zap } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { getCharacterById } from '../data/characters';
+import { CHARACTERS, getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
 import { ARENAS, getRealmByIndex } from '../data/realms';
-import { getSkinById } from '../data/skins';
+import { getSkinById, getSkinsForCharacter } from '../data/skins';
 import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
 import { createPrimaryMathQuestionProvider, MATH_GRADES } from '../engines/mathQuestionEngine';
 import {
@@ -12,9 +12,8 @@ import {
   type SubjectQuestionProvider,
 } from '../engines/questionEngine';
 import { soundEngine } from '../engines/soundEngine';
-import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { loadVocabBook } from '../engines/vocabLoader';
-import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
+import { useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
   BattleQuestion,
@@ -28,6 +27,7 @@ import type {
   VocabWord,
   WrongQuestionReview,
 } from '../types/game';
+import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 
 interface LocalPvpArenaProps {
@@ -90,10 +90,14 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     equippedWeaponId,
     equippedArtifactId,
     equippedPetId,
-    p2CharacterId,
     muted,
     toggleMute,
     recordWrongWord,
+    authUser,
+    guestTrialMinutes,
+    guestTrialStartedAt,
+    ensureGuestTrialStarted,
+    getGuestRemainingMs,
   } = useGameStore(
     useShallow((s) => ({
       playerName: s.playerName,
@@ -104,10 +108,14 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       equippedWeaponId: s.equippedWeaponId,
       equippedArtifactId: s.equippedArtifactId,
       equippedPetId: s.equippedPetId,
-      p2CharacterId: s.p2CharacterId,
       muted: s.muted,
       toggleMute: s.toggleMute,
       recordWrongWord: s.recordWrongWord,
+      authUser: s.authUser,
+      guestTrialMinutes: s.guestTrialMinutes,
+      guestTrialStartedAt: s.guestTrialStartedAt,
+      ensureGuestTrialStarted: s.ensureGuestTrialStarted,
+      getGuestRemainingMs: s.getGuestRemainingMs,
     }))
   );
 
@@ -116,14 +124,18 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   const maxHp = questionCount * baseDamage; // 10->200, 15->300, 20->400, 30->600
 
   const p1Char = useMemo(() => getCharacterById(equippedCharacterId), [equippedCharacterId]);
-  const p2Char = useMemo(() => getCharacterById(p2CharacterId), [p2CharacterId]);
+  // 双屏对战不再区分 1P/2P 预设，每次开局直接随机抽取一位不同门派角色与随机仙裳作为对手！
+  const { p2Char, p2Skin } = useMemo(() => {
+    const pool = CHARACTERS.filter((c) => c.id !== equippedCharacterId);
+    const chosenChar = pool[Math.floor(Math.random() * pool.length)] ?? CHARACTERS[0];
+    const charSkins = getSkinsForCharacter(chosenChar.id);
+    const chosenSkin =
+      charSkins[Math.floor(Math.random() * charSkins.length)] ?? getSkinById(chosenChar.defaultSkinId);
+    return { p2Char: chosenChar, p2Skin: chosenSkin };
+  }, [equippedCharacterId]);
   const p1Skin = useMemo(
     () => getSkinById(equippedSkins[p1Char.id] ?? p1Char.defaultSkinId),
     [equippedSkins, p1Char]
-  );
-  const p2Skin = useMemo(
-    () => getSkinById(equippedSkins[p2Char.id] ?? p2Char.defaultSkinId),
-    [equippedSkins, p2Char]
   );
   const p1Weapon = useMemo(() => getSpiritWeaponById(equippedWeaponId), [equippedWeaponId]);
   const p2Weapon = useMemo(() => getSpiritWeaponById(equippedWeaponId), [equippedWeaponId]);
@@ -186,35 +198,38 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   } | null>(null);
 
   const timeoutsRef = useRef<number[]>([]);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const vfxRef = useRef<ArenaVfxEngine | null>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      canvas.width = parent.clientWidth;
-      canvas.height = parent.clientHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-    const engine = new ArenaVfxEngine(canvas, arena.particleColor, arena.particleShape);
-    engine.start();
-    vfxRef.current = engine;
-    return () => {
-      window.removeEventListener('resize', resize);
-      engine.stop();
-      vfxRef.current = null;
-    };
-  }, [arena]);
+  const battleVfxRef = useRef<BattleVfxHandle | null>(null);
 
   useEffect(() => {
     return () => {
       timeoutsRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
+
+  useEffect(() => {
+    if (authUser) return;
+    ensureGuestTrialStarted();
+    if (!onGuestLimitReached) return;
+    const remMs = getGuestRemainingMs();
+    if (remMs <= 0) {
+      endedRef.current = true;
+      onGuestLimitReached();
+      return;
+    }
+    const t = window.setTimeout(() => {
+      if (endedRef.current) return;
+      endedRef.current = true;
+      onGuestLimitReached();
+    }, remMs + 50);
+    return () => window.clearTimeout(t);
+  }, [
+    authUser,
+    ensureGuestTrialStarted,
+    getGuestRemainingMs,
+    guestTrialMinutes,
+    guestTrialStartedAt,
+    onGuestLimitReached,
+  ]);
 
   const drawQuestionForSide = useCallback((side: 'p1' | 'p2'): BattleQuestion | null => {
     const provider = providerRef.current;
@@ -399,9 +414,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
 
         const atkChar = isP1 ? p1Char : p2Char;
         const atkSkin = isP1 ? p1Skin : p2Skin;
-        const atkWeapon = isP1 ? p1Weapon : p2Weapon;
         const atkPet = isP1 ? p1Pet : p2Pet;
-        const atkSide: 'left' | 'right' = isP1 ? 'left' : 'right';
         const defSide: 'left' | 'right' = isP1 ? 'right' : 'left';
 
         if (isUltimate) {
@@ -421,14 +434,15 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
         if (isP1) setP1Anim(isUltimate ? 'ult' : 'attack');
         else setP2Anim(isUltimate ? 'ult' : 'attack');
 
-        vfxRef.current?.triggerAttack(
-          atkSide,
-          atkSkin.palette,
-          nextCombo >= 3,
-          isUltimate,
-          atkSkin.vfxTier,
-          atkWeapon?.effectType ?? 'sword_beam'
-        );
+        const atkSide: 'left' | 'right' = isP1 ? 'left' : 'right';
+        if (isUltimate) {
+          battleVfxRef.current?.triggerUltimate(atkSide, atkChar.ultimate.vfxType);
+        } else {
+          battleVfxRef.current?.triggerSwordAttack(atkSide, {
+            combo: nextCombo,
+            isCrit: nextCombo >= 3,
+          });
+        }
 
         if (atkPet) {
           if (isP1) {
@@ -438,7 +452,6 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
             setP2PetDash(true);
             timeoutsRef.current.push(window.setTimeout(() => setP2PetDash(false), 500));
           }
-          vfxRef.current?.triggerPetAssist(atkSide, atkPet);
         }
 
         // Apply instant damage on defender
@@ -507,8 +520,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       const nextDelay = isCorrect ? 260 : 420;
       const t = window.setTimeout(() => {
         if (endedRef.current) return;
-        const guestCount = useGameStore.getState().incrementGuestAnswered();
-        if (!useGameStore.getState().authUser && guestCount >= GUEST_FREE_QUESTION_LIMIT && onGuestLimitReached) {
+        if (useGameStore.getState().isGuestLocked() && onGuestLimitReached) {
           endedRef.current = true;
           onGuestLimitReached();
           return;
@@ -770,10 +782,10 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
           </div>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 z-20 w-full h-full pointer-events-none"
-        />
+        {/* 战斗纯有机 WebGL 特效层 */}
+        <div className="absolute inset-0 z-[22] pointer-events-none">
+          <BattleVfxCanvas ref={battleVfxRef} />
+        </div>
 
         {/* FLOATING DAMAGE & COMBO */}
         <div className="absolute inset-0 z-30 pointer-events-none">

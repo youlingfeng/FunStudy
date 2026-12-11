@@ -1,51 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Coins, Crown, Sparkles, Swords, Zap } from 'lucide-react';
 import { getCharacterById } from '../data/characters';
+import { getSkinsForCharacter, SKINS } from '../data/skins';
 import { getRealmByIndex } from '../data/realms';
 import { soundEngine } from '../engines/soundEngine';
 import type { BreakthroughInfo } from '../types/game';
+import { TribulationAscensionCanvas } from './TribulationAscensionCanvas';
 
 interface BreakthroughCelebrationProps {
   info: BreakthroughInfo;
   characterId: string;
+  heroImageUrl?: string;
+  primaryColor?: string;
+  glowColor?: string;
   onContinue: () => void;
-}
-
-const ART_BASE = '/assets/breakthrough';
-
-const CHAR_CODE: Record<string, string> = {
-  lin_qingfeng: 'lin',
-  su_hongxiu: 'su',
-  mo_chen: 'mo',
-  gu_changge: 'gu',
-  yun_nishang: 'yun',
-  tie_zhan: 'tie',
-};
-
-/**
- * 竖屏 object-cover 时的横向对焦点。
- * 16:9 图在 9:19.5 屏幕上只能看到约 23% 宽度，必须按人物所在位置偏移，
- * 否则会把右侧/左侧的人物裁掉。数值按 16:9 画面内人物中心位置换算。
- */
-const PORTRAIT_FOCUS: Record<string, { major: string; minor: string }> = {
-  lin: { major: '80%', minor: '61%' },
-  su: { major: '68%', minor: '66%' },
-  mo: { major: '55%', minor: '57%' },
-  gu: { major: '60%', minor: '62%' },
-  yun: { major: '64%', minor: '61%' },
-  tie: { major: '68%', minor: '64%' },
-};
-
-const artUrlOf = (characterId: string, isMajor: boolean) =>
-  `${ART_BASE}/bt_${CHAR_CODE[characterId] ?? 'lin'}_${isMajor ? 'major' : 'minor'}.webp`;
-
-/** 在进入战斗前就把该角色的大小境界两张图载进内存，避免破境瞬间空白帧 */
-export function preloadBreakthroughArt(characterId: string) {
-  const code = CHAR_CODE[characterId] ?? 'lin';
-  (['major', 'minor'] as const).forEach((kind) => {
-    const img = new Image();
-    img.src = `${ART_BASE}/bt_${code}_${kind}.webp`;
-  });
 }
 
 const BarStat: React.FC<{
@@ -67,6 +35,9 @@ const BarStat: React.FC<{
 export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = ({
   info,
   characterId,
+  heroImageUrl,
+  primaryColor,
+  glowColor,
   onContinue,
 }) => {
   // ⚠️ oldRealmName/newRealmName 是 fullName（如「元婴·三重」），小境界升重时两者也不相等，
@@ -81,14 +52,18 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
       : info.oldRealmName !== info.newRealmName);
   const majorRealmName = newStage?.majorName ?? info.newRealmName;
   const subRealmName = newStage?.subName ?? '';
-  const code = CHAR_CODE[characterId] ?? 'lin';
   const hero = useMemo(() => getCharacterById(characterId), [characterId]);
-  const artUrl = useMemo(() => artUrlOf(characterId, isMajorAscend), [characterId, isMajorAscend]);
-  const focus = PORTRAIT_FOCUS[code] ?? { major: '50%', minor: '50%' };
+  const fallbackSkin = useMemo(
+    () => getSkinsForCharacter(characterId)[0] ?? SKINS[0],
+    [characterId]
+  );
+  const resolvedHeroImg = heroImageUrl || fallbackSkin.imageUrl;
+  const resolvedPrimary = primaryColor || fallbackSkin.palette.primary;
+  const resolvedGlow = glowColor || fallbackSkin.palette.glow;
 
-  /** false = 第一幕（纯画面 + 境界名），true = 第二幕（数据条淡入） */
+  /** false = 第一幕（天道神石符文明灭 -> 膨胀开裂迸发金光 -> 人物法天象地显圣），true = 第二幕（数据条淡入） */
   const [showDetail, setShowDetail] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(3);
+  const [secondsLeft, setSecondsLeft] = useState(5);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const stonesValueRef = useRef<HTMLSpanElement | null>(null);
 
@@ -98,21 +73,21 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
 
   useEffect(() => {
     if (!showDetail) return;
-    setSecondsLeft(3);
+    setSecondsLeft(5);
     const tick = window.setInterval(() => setSecondsLeft((s) => (s > 0 ? s - 1 : 0)), 1000);
-    const done = window.setTimeout(() => continueRef.current(), 3200);
+    const done = window.setTimeout(() => continueRef.current(), 5200);
     return () => {
       window.clearInterval(tick);
       window.clearTimeout(done);
     };
   }, [showDetail]);
 
-  // 第一幕：1.2 秒留白，只让画面与境界名立住
+  // 第一幕：2.55 秒演完天道神石明灭开裂迸发金光 + 背景人物法天象地显圣，再淡入底部数据条
   useEffect(() => {
     soundEngine.playBreakthrough();
-    const timer = window.setTimeout(() => setShowDetail(true), 1200);
+    const timer = window.setTimeout(() => setShowDetail(true), 2550);
     return () => window.clearTimeout(timer);
-  }, [artUrl]);
+  }, [resolvedHeroImg]);
 
   // 第二幕：数据条出现后再跑数字（直接更新 DOM ref，0 次 React 重渲染）
   useEffect(() => {
@@ -160,13 +135,13 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
         else onContinue();
       }}
     >
-      {/* ===== 1. 全屏插画：铺满整个视口，不套卡片 ===== */}
-      <img
-        src={artUrl}
-        alt=""
-        draggable={false}
-        className="bt-hero-img bt-kenburns absolute inset-0 h-full w-full object-cover"
-        style={{ '--bt-focus-mobile': isMajorAscend ? focus.major : focus.minor } as React.CSSProperties}
+      {/* ===== 1. 全屏 WebGL 动态演出：天道神石明灭开裂迸发金光 + 人物法天象地 ===== */}
+      <TribulationAscensionCanvas
+        heroImageUrl={resolvedHeroImg}
+        primaryColor={resolvedPrimary}
+        glowColor={resolvedGlow}
+        fastForward={showDetail}
+        className="absolute inset-0 h-full w-full"
       />
 
       {/* ===== 2. 光学层：左侧文案压暗 + 底部数据条压暗 + 缓慢呼吸的金光 ===== */}
@@ -209,21 +184,21 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
         {/* 竖屏：标题区再加一层柔光压暗，避免金字压在亮袍上糊掉 */}
         <div className="absolute inset-x-0 bottom-0 h-[52vh] bg-gradient-to-t from-slate-950/95 via-slate-950/70 to-transparent md:hidden" />
 
-        <div className="bt-rise relative flex items-center gap-3" style={{ animationDelay: '60ms' }}>
+        <div className="bt-rise relative flex items-center gap-3" style={{ animationDelay: '1250ms' }}>
           <span className="h-px w-9 bg-amber-300/70" />
           <span className="text-[10px] font-bold tracking-[0.42em] text-amber-200/90 md:text-xs">
-            {isMajorAscend ? '大境界 · 法天象地' : `小境界 · 端坐道台${subRealmName ? ` · ${subRealmName}` : ''}`}
+            {isMajorAscend ? '神石崩裂 · 法天象地' : `神石开悟 · 法天象地${subRealmName ? ` · ${subRealmName}` : ''}`}
           </span>
         </div>
 
         <h2
           className="bt-rise relative mt-3 bg-gradient-to-b from-amber-50 via-yellow-200 to-amber-500 bg-clip-text font-calligraphy text-[15vw] leading-[0.9] text-transparent drop-shadow-[0_12px_45px_rgba(251,191,36,0.32)] md:mt-5 md:text-[8vw]"
-          style={{ animationDelay: '150ms' }}
+          style={{ animationDelay: '1420ms' }}
         >
           {majorRealmName}
         </h2>
 
-        <div className="bt-rise relative mt-4 flex items-center gap-3 md:mt-5 md:gap-4" style={{ animationDelay: '300ms' }}>
+        <div className="bt-rise relative mt-4 flex items-center gap-3 md:mt-5 md:gap-4" style={{ animationDelay: '1620ms' }}>
           <span className="text-xl font-black tracking-wide text-slate-100 md:text-3xl">{hero?.name}</span>
           <span className="h-4 w-px bg-white/25" />
           <span className="text-[11px] text-amber-100/85 md:text-sm">
@@ -232,8 +207,8 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
         </div>
 
         {!showDetail && (
-          <div className="bt-rise relative mt-9 text-[10px] tracking-[0.4em] text-slate-300/55 md:text-[11px]" style={{ animationDelay: '420ms' }}>
-            境界跃升中
+          <div className="bt-rise relative mt-9 text-[10px] tracking-[0.4em] text-amber-200/70 md:text-[11px]" style={{ animationDelay: '350ms' }}>
+            天道神石启封 · 渡劫破境中
           </div>
         )}
       </div>

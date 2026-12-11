@@ -5,7 +5,6 @@ import { useGameStore } from '../store/useGameStore';
 import type { FighterAnimState, PetDef, SkinDef, WeaponDef } from '../types/game';
 import { isBackdropActive, prefersReducedMotion } from '../utils/renderActivity';
 import { DomainShaderCanvas } from './DomainShaderCanvas';
-import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { MountShaderOverlay } from './MountShaderOverlay';
 import { WeaponVisual } from './WeaponVisual';
 
@@ -24,7 +23,6 @@ interface HeroAuraDisplayProps {
   showPet?: boolean;
   showWeapon?: boolean;
   showArtifact?: boolean;
-  forceStyle?: 'modular' | 'portrait';
   /** Set true for native left-facing Shanhaijing / Chaos Demon BOSS sprites */
   isBoss?: boolean;
   /**
@@ -57,7 +55,6 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
   showPet = false,
   showWeapon = false,
   showArtifact = false,
-  forceStyle,
   isBoss = false,
   faceEnemy = false,
   domain,
@@ -68,11 +65,9 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
   onPetClick,
   onMountClick,
 }) => {
-  const storeStyle = useGameStore((s) => s.avatarStyle);
   const equippedDomainId = useGameStore((s) => s.equippedDomainId);
   // BOSS uses its own clean demonic aura and never inherits the player's Realm Domain!
   const activeDomain = isBoss ? null : domain !== undefined ? domain : getDomainById(equippedDomainId);
-  const activeStyle = isBoss ? 'portrait' : (forceStyle ?? storeStyle ?? 'portrait');
 
   const petOrbitWrapRef = useRef<HTMLDivElement | null>(null);
   const petSpriteFlipRef = useRef<HTMLDivElement | null>(null);
@@ -237,11 +232,9 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
 
   const shouldFlipSprite = isBoss
     ? false
-    : activeStyle === 'modular'
-      ? side === 'right'
-      : faceEnemy
-        ? getHeroNativeFacing(skin.imageUrl) !== (side === 'left' ? 'right' : 'left')
-        : side === 'right';
+    : faceEnemy
+      ? getHeroNativeFacing(skin.imageUrl) !== (side === 'left' ? 'right' : 'left')
+      : side === 'right';
 
   // Single lightweight drop-shadow so Chromium/Edge never re-rasterizes 3 stacked Gaussian blurs every frame!
   const heroFilter = [
@@ -326,7 +319,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
         <div className="absolute -inset-3 rounded-full border-2 border-violet-300/80 bg-violet-500/12 shadow-[0_0_24px_rgba(167,139,250,0.45)] animate-pulse pointer-events-none" />
       )}
 
-      {/* ===== HERO RENDERER: MODULAR 2D PAPER-DOLL vs HD PORTRAIT ON UNDERFOOT FLYING MOUNT ===== */}
+      {/* ===== HERO RENDERER: HD PORTRAIT ON UNDERFOOT FLYING MOUNT ===== */}
       <div
         ref={heroFlyInRef}
         onClick={isRidingMount && onMountClick ? onMountClick : undefined}
@@ -335,28 +328,6 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
           isRidingMount && onMountClick ? 'cursor-pointer' : ''
         }`}
       >
-      {activeStyle === 'modular' ? (
-        <div
-          className={`relative z-10 ${heroAnimClass}`}
-          style={{
-            filter: [
-              `drop-shadow(0 12px 18px rgba(0,0,0,0.75))`,
-              activeDomain ? activeDomain.rimGlow : '',
-            ]
-              .filter(Boolean)
-              .join(' '),
-          }}
-        >
-          <div style={{ transform: shouldFlipSprite ? 'scaleX(-1)' : undefined }}>
-            <ModularHeroAvatar
-              skin={skin}
-              weapon={weapon}
-              animState={animState}
-              className={`${sizeClass} w-auto`}
-            />
-          </div>
-        </div>
-      ) : (
         <div className={`relative z-10 inline-flex flex-col items-center ${heroAnimClass}`}>
           <div
             className={`inline-flex flex-col items-center ${isRidingMount ? 'pb-4 sm:pb-5' : ''}`}
@@ -443,16 +414,11 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
                     transform: mountTransform,
                   }}
                 />
-              ) : (
-                <div style={{ transform: mountTransform }}>
-                  <WeaponVisual weapon={weapon} compact className="w-28 h-16" />
-                </div>
-              )}
+              ) : null}
             </div>
           )}
           </div>
         </div>
-      )}
       </div>
 
       {/* Independent Mythic Artifact — positioned cleanly spaced at the hero's TOP-LEFT corner (人物左上角，拉开间距) */}
@@ -465,7 +431,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
           } anim-weapon-float`}
         >
           <div className={artifactPulsing ? 'anim-artifact-pulse' : ''}>
-            <WeaponVisual weapon={artifact} compact className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
+            <WeaponVisual weapon={artifact} className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
           </div>
         </div>
       )}

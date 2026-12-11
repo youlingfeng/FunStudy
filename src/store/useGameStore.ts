@@ -13,6 +13,7 @@ import type {
   AuthUser,
   EnglishCampaignBookProgress,
   EnglishCampaignCheckpoint,
+  MathCampaignCheckpoint,
   MathCampaignProgress,
   MathGradeId,
   PvpQuestionCount,
@@ -27,7 +28,7 @@ type CoreBookId = Exclude<VocabBookId, 'wrong_words'>;
 
 export const TRIBULATION_MAX_FAILS = 3;
 export const TRIBULATION_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
-export const GUEST_FREE_QUESTION_LIMIT = 5;
+export const DEFAULT_GUEST_TRIAL_MINUTES = 5;
 
 function createDefaultCampaign(): Record<CoreBookId, EnglishCampaignBookProgress> {
   return {
@@ -51,6 +52,11 @@ interface GameState {
   /** Legacy field preserved at 0 for cloud payload compatibility (realm advances solely via 应劫而升!) */
   exp: number;
   spiritStones: number;
+  /** 天机签（抽卡券），完成宗门挑战等任务获得，留作天机抽卡系统消耗 */
+  gachaTickets: number;
+  gachaPity10: number;
+  gachaPity50: number;
+  gachaTotalDraws: number;
   totalWins: number;
   totalMatches: number;
   bestCombo: number;
@@ -61,7 +67,6 @@ interface GameState {
   selectedUnit: number;
   questionPreference: QuestionPreference;
   selectedArena: ArenaId;
-  avatarStyle: 'modular' | 'portrait';
   muted: boolean;
 
   ownedCharacters: string[];
@@ -81,7 +86,6 @@ interface GameState {
   ownedDomains: string[];
   equippedDomainId: string | null;
 
-  p2CharacterId: string;
   pvpQuestionCount: PvpQuestionCount;
   wrongWords: Record<string, WrongWordRecord>;
   englishCampaign: Record<CoreBookId, EnglishCampaignBookProgress>;
@@ -95,8 +99,10 @@ interface GameState {
   tribulationCooldownUntil: number | null;
   /** Wrong questions accumulated from campaign/battles to appear first in the next 应劫而升 */
   tribulationWrongQueue: VocabWord[];
-  /** Number of questions answered while not logged in (guest limit = 5) */
-  guestAnsweredCount: number;
+  /** Server-configured guest free trial duration in minutes (0 = login required immediately) */
+  guestTrialMinutes: number;
+  /** Epoch ms when the guest first began their trial session (null if not yet started) */
+  guestTrialStartedAt: number | null;
 
   purchasePolicyV2?: boolean;
 
@@ -110,11 +116,9 @@ interface GameState {
   setSelectedUnit: (unit: number) => void;
   setQuestionPreference: (pref: QuestionPreference) => void;
   setSelectedArena: (arena: ArenaId) => void;
-  setAvatarStyle: (style: 'modular' | 'portrait') => void;
   toggleMute: () => void;
 
   equipCharacter: (charId: string) => void;
-  setP2Character: (charId: string) => void;
   setPvpQuestionCount: (count: PvpQuestionCount) => void;
   unlockCharacter: (charId: string) => boolean;
 
@@ -141,9 +145,11 @@ interface GameState {
   devSeedWrongWords: () => void;
   devResetProgress: () => void;
   devResetGuestLimit: () => void;
-
-  incrementGuestAnswered: () => number;
-  isGuestLocked: () => boolean;
+  setGuestTrialMinutes: (minutes: number) => void;
+  fetchAppConfig: () => Promise<void>;
+  ensureGuestTrialStarted: () => void;
+  getGuestRemainingMs: (now?: number) => number;
+  isGuestLocked: (now?: number) => boolean;
 
   recordWrongWord: (word: VocabWord, wrongAnswer?: string) => void;
   recordDemonTrialCorrect: (wordId: string) => boolean;
@@ -160,6 +166,8 @@ interface GameState {
     stage: number,
     maxStages: number
   ) => { nextUnlocked: number; isFirstClear: boolean };
+  saveMathCheckpoint: (gradeId: MathGradeId, cp: MathCampaignCheckpoint) => void;
+  resetMathCheckpoint: (gradeId: MathGradeId) => void;
   resetCampaignCheckpoint: (bookId: CoreBookId, unit: number) => void;
 
   applyMatchRewards: (params: {
@@ -210,6 +218,10 @@ export const useGameStore = create<GameState>()(
       realmIndex: 0,
       exp: 0,
       spiritStones: 120,
+      gachaTickets: 0,
+      gachaPity10: 0,
+      gachaPity50: 0,
+      gachaTotalDraws: 0,
       totalWins: 0,
       totalMatches: 0,
       bestCombo: 0,
@@ -220,7 +232,6 @@ export const useGameStore = create<GameState>()(
       selectedUnit: 0,
       questionPreference: 'execute_spell',
       selectedArena: 'qingyun',
-      avatarStyle: 'portrait',
       muted: false,
 
       ownedCharacters: ['lin_qingfeng', 'su_hongxiu'],
@@ -240,7 +251,6 @@ export const useGameStore = create<GameState>()(
       ownedDomains: [],
       equippedDomainId: null,
 
-      p2CharacterId: 'su_hongxiu',
       pvpQuestionCount: 15,
       wrongWords: {},
       englishCampaign: createDefaultCampaign(),
@@ -250,7 +260,8 @@ export const useGameStore = create<GameState>()(
       tribulationFailCount: 0,
       tribulationCooldownUntil: null,
       tribulationWrongQueue: [],
-      guestAnsweredCount: 0,
+      guestTrialMinutes: DEFAULT_GUEST_TRIAL_MINUTES,
+      guestTrialStartedAt: null,
 
       purchasePolicyV2: true,
 
@@ -267,7 +278,6 @@ export const useGameStore = create<GameState>()(
       setSelectedUnit: (unit) => set({ selectedUnit: Math.max(0, unit) }),
       setQuestionPreference: (pref) => set({ questionPreference: pref }),
       setSelectedArena: (arena) => set({ selectedArena: arena }),
-      setAvatarStyle: (style) => set({ avatarStyle: style }),
       toggleMute: () =>
         set((s) => {
           const next = !s.muted;
@@ -282,7 +292,6 @@ export const useGameStore = create<GameState>()(
         scheduleCloudSync(get);
       },
 
-      setP2Character: (charId) => set({ p2CharacterId: charId }),
       setPvpQuestionCount: (count) => set({ pvpQuestionCount: count }),
 
       unlockCharacter: (charId) => {
@@ -553,27 +562,58 @@ export const useGameStore = create<GameState>()(
           tribulationFailCount: 0,
           tribulationCooldownUntil: null,
           tribulationWrongQueue: [],
-          guestAnsweredCount: 0,
+          guestTrialStartedAt: null,
         });
       },
 
       devResetGuestLimit: () => {
         if (!import.meta.env.DEV) return;
-        set({ guestAnsweredCount: 0 });
+        set({ guestTrialStartedAt: null });
       },
 
-      incrementGuestAnswered: () => {
+      setGuestTrialMinutes: (minutes) => {
+        const safe = Math.max(0, Math.min(1440, Math.floor(Number(minutes) || 0)));
+        set({ guestTrialMinutes: safe });
+      },
+
+      fetchAppConfig: async () => {
+        try {
+          const cfg = await apiClient.getPublicConfig();
+          if (typeof cfg.guestTrialMinutes === 'number' && Number.isFinite(cfg.guestTrialMinutes)) {
+            set({
+              guestTrialMinutes: Math.max(0, Math.min(1440, Math.floor(cfg.guestTrialMinutes))),
+            });
+          }
+        } catch {
+          // Offline / dev fallback keeps current value
+        }
+      },
+
+      ensureGuestTrialStarted: () => {
         const s = get();
-        if (s.authToken && s.authUser) return 0;
-        const next = (s.guestAnsweredCount ?? 0) + 1;
-        set({ guestAnsweredCount: next });
-        return next;
+        if (s.authToken && s.authUser) return;
+        if (!s.guestTrialStartedAt) {
+          set({ guestTrialStartedAt: Date.now() });
+        }
       },
 
-      isGuestLocked: () => {
+      getGuestRemainingMs: (now = Date.now()) => {
+        const s = get();
+        if (s.authToken && s.authUser) return Number.POSITIVE_INFINITY;
+        const limitMinutes = Math.max(0, Math.floor(s.guestTrialMinutes ?? DEFAULT_GUEST_TRIAL_MINUTES));
+        if (limitMinutes <= 0) return 0;
+        const totalMs = limitMinutes * 60 * 1000;
+        if (!s.guestTrialStartedAt) return totalMs;
+        return Math.max(0, s.guestTrialStartedAt + totalMs - now);
+      },
+
+      isGuestLocked: (now = Date.now()) => {
         const s = get();
         if (s.authToken && s.authUser) return false;
-        return (s.guestAnsweredCount ?? 0) >= GUEST_FREE_QUESTION_LIMIT;
+        const limitMinutes = Math.max(0, Math.floor(s.guestTrialMinutes ?? DEFAULT_GUEST_TRIAL_MINUTES));
+        if (limitMinutes <= 0) return true;
+        if (!s.guestTrialStartedAt) return false;
+        return now >= s.guestTrialStartedAt + limitMinutes * 60 * 1000;
       },
 
       recordWrongWord: (word, wrongAnswer) => {
@@ -666,6 +706,11 @@ export const useGameStore = create<GameState>()(
           nextUnlocked = Math.min(maxUnits, Math.max(bookProg.unlockedUnit, unit + 1));
           const canUnlockTrib = s.realmIndex < REALM_STAGES.length - 1;
           const nextPending = isFirstClear && canUnlockTrib ? 1 : (s.pendingTribulations ?? 0);
+          const totalClearedAfter =
+            (bookId === 'primary' ? clearedUnits.length : (base.primary?.clearedUnits?.length ?? 0)) +
+            (bookId === 'middle' ? clearedUnits.length : (base.middle?.clearedUnits?.length ?? 0)) +
+            (bookId === 'high' ? clearedUnits.length : (base.high?.clearedUnits?.length ?? 0));
+          const milestoneTicket = isFirstClear && totalClearedAfter > 0 && totalClearedAfter % 5 === 0 ? 1 : 0;
           return {
             englishCampaign: {
               ...base,
@@ -676,6 +721,7 @@ export const useGameStore = create<GameState>()(
               },
             },
             pendingTribulations: nextPending,
+            gachaTickets: (s.gachaTickets ?? 0) + milestoneTicket,
           };
         });
         scheduleCloudSync(get);
@@ -701,6 +747,7 @@ export const useGameStore = create<GameState>()(
               [gradeId]: {
                 unlockedStage: nextUnlocked,
                 clearedStages,
+                checkpoint: null,
               },
             },
             pendingTribulations: nextPending,
@@ -708,6 +755,40 @@ export const useGameStore = create<GameState>()(
         });
         scheduleCloudSync(get);
         return { nextUnlocked, isFirstClear };
+      },
+
+      saveMathCheckpoint: (gradeId, cp) => {
+        set((s) => {
+          const base = s.mathCampaign ?? createDefaultMathCampaign();
+          const prog = base[gradeId] ?? { unlockedStage: 1, clearedStages: [] };
+          return {
+            mathCampaign: {
+              ...base,
+              [gradeId]: {
+                ...prog,
+                checkpoint: cp,
+              },
+            },
+          };
+        });
+        scheduleCloudSync(get);
+      },
+
+      resetMathCheckpoint: (gradeId) => {
+        set((s) => {
+          const base = s.mathCampaign ?? createDefaultMathCampaign();
+          const prog = base[gradeId] ?? { unlockedStage: 1, clearedStages: [] };
+          return {
+            mathCampaign: {
+              ...base,
+              [gradeId]: {
+                ...prog,
+                checkpoint: null,
+              },
+            },
+          };
+        });
+        scheduleCloudSync(get);
       },
 
       resetCampaignCheckpoint: (bookId, unit) => {
@@ -761,15 +842,21 @@ export const useGameStore = create<GameState>()(
           nextFailCount = 0;
         }
 
+        let nextTickets = s.gachaTickets ?? 0;
         if (isTribulation) {
           if (won && nextRealmIndex < REALM_STAGES.length - 1) {
+            const beforeMajor = getRealmByIndex(nextRealmIndex).majorIndex;
             nextRealmIndex = Math.min(REALM_STAGES.length - 1, nextRealmIndex + 1);
+            const afterMajor = getRealmByIndex(nextRealmIndex).majorIndex;
             // 渡劫成功后立刻清零资格，必须等下次通关新关卡后才再次解锁！
             nextPendingTrib = 0;
             nextFailCount = 0;
             nextCooldownUntil = null;
             nextWrongQueue = [];
             nextStones += 120;
+            if (afterMajor > beforeMajor) {
+              nextTickets += 2; // 跨大境界破境里程碑赠 2 张天机签！
+            }
             brokeThroughTo = getRealmByIndex(nextRealmIndex).fullName;
           } else if (!won) {
             nextFailCount += 1;
@@ -784,6 +871,7 @@ export const useGameStore = create<GameState>()(
           realmIndex: nextRealmIndex,
           exp: 0,
           spiritStones: nextStones,
+          gachaTickets: nextTickets,
           pendingTribulations: nextPendingTrib,
           tribulationFailCount: nextFailCount,
           tribulationCooldownUntil: nextCooldownUntil,
@@ -808,6 +896,10 @@ export const useGameStore = create<GameState>()(
           realmIndex: s.realmIndex,
           exp: 0,
           spiritStones: s.spiritStones,
+          gachaTickets: s.gachaTickets,
+          gachaPity10: s.gachaPity10,
+          gachaPity50: s.gachaPity50,
+          gachaTotalDraws: s.gachaTotalDraws,
           totalWins: s.totalWins,
           totalMatches: s.totalMatches,
           bestCombo: s.bestCombo,
@@ -856,6 +948,10 @@ export const useGameStore = create<GameState>()(
                   realmIndex: Math.min(REALM_STAGES.length - 1, profile.realmIndex ?? s.realmIndex),
                   exp: 0,
                   spiritStones: profile.spiritStones ?? s.spiritStones,
+                  gachaTickets: profile.gachaTickets ?? s.gachaTickets,
+                  gachaPity10: profile.gachaPity10 ?? s.gachaPity10,
+                  gachaPity50: profile.gachaPity50 ?? s.gachaPity50,
+                  gachaTotalDraws: profile.gachaTotalDraws ?? s.gachaTotalDraws,
                   totalWins: profile.totalWins ?? s.totalWins,
                   totalMatches: profile.totalMatches ?? s.totalMatches,
                   bestCombo: profile.bestCombo ?? s.bestCombo,
@@ -938,9 +1034,6 @@ export const useGameStore = create<GameState>()(
           }
           state.purchasePolicyV2 = true;
         }
-        if (version < 4) {
-          state.avatarStyle = 'portrait';
-        }
         if (version < 5) {
           state.realmIndex = 0;
           state.exp = 0;
@@ -1009,7 +1102,18 @@ export const useGameStore = create<GameState>()(
           } else {
             state.pendingTribulations = Math.min(1, Math.max(0, state.pendingTribulations));
           }
-          if (typeof state.guestAnsweredCount !== 'number') state.guestAnsweredCount = 0;
+          if (typeof state.gachaTickets !== 'number' || !Number.isFinite(state.gachaTickets)) {
+            state.gachaTickets = 0;
+          }
+          if (typeof state.gachaPity10 !== 'number') state.gachaPity10 = 0;
+          if (typeof state.gachaPity50 !== 'number') state.gachaPity50 = 0;
+          if (typeof state.gachaTotalDraws !== 'number') state.gachaTotalDraws = 0;
+          if (typeof state.guestTrialMinutes !== 'number' || !Number.isFinite(state.guestTrialMinutes)) {
+            state.guestTrialMinutes = DEFAULT_GUEST_TRIAL_MINUTES;
+          }
+          if (typeof state.guestTrialStartedAt !== 'number') {
+            state.guestTrialStartedAt = null;
+          }
           if (typeof state.tribulationFailCount !== 'number') state.tribulationFailCount = 0;
           if (state.tribulationCooldownUntil && Date.now() >= state.tribulationCooldownUntil) {
             state.tribulationCooldownUntil = null;

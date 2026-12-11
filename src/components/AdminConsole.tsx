@@ -2,16 +2,20 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Building2,
   CheckCircle2,
+  Clock,
   Coins,
   Crown,
   Edit3,
   KeyRound,
   RefreshCw,
+  Save,
   Search,
   Shield,
   ShieldAlert,
   Sparkles,
+  Ticket,
   Users,
   X,
 } from 'lucide-react';
@@ -20,6 +24,8 @@ import { getRealmByIndex, REALM_STAGES } from '../data/realms';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
+import { AdminGachaPanel } from './AdminGachaPanel';
+import { AdminSectPanel } from './AdminSectPanel';
 import type {
   AdminUpdateUserPayload,
   AdminUserRecord,
@@ -37,6 +43,7 @@ type StatusFilter = 'all' | 'active' | 'banned' | 'admin';
 interface EditDraft {
   playerName: string;
   spiritStones: string;
+  gachaTickets: string;
   realmIndex: number;
   pendingTribulations: number;
   clearTribulationCooldown: boolean;
@@ -57,13 +64,16 @@ function formatTimestamp(ts: number): string {
 }
 
 export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
-  const { authToken, authUser, refreshCloudProfile } = useGameStore(
-    useShallow((s) => ({
-      authToken: s.authToken,
-      authUser: s.authUser,
-      refreshCloudProfile: s.refreshCloudProfile,
-    }))
-  );
+  const { authToken, authUser, guestTrialMinutes, setGuestTrialMinutes, refreshCloudProfile } =
+    useGameStore(
+      useShallow((s) => ({
+        authToken: s.authToken,
+        authUser: s.authUser,
+        guestTrialMinutes: s.guestTrialMinutes,
+        setGuestTrialMinutes: s.setGuestTrialMinutes,
+        refreshCloudProfile: s.refreshCloudProfile,
+      }))
+    );
 
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [summary, setSummary] = useState<AdminUsersSummary>({
@@ -78,6 +88,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'users' | 'sects' | 'gacha'>('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
@@ -85,6 +96,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
   const [editingUser, setEditingUser] = useState<AdminUserRecord | null>(null);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [trialMinutesDraft, setTrialMinutesDraft] = useState<string>(String(guestTrialMinutes));
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const showToast = useCallback((type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -105,12 +118,16 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
       const res = await apiClient.adminGetUsers(authToken);
       setUsers(res.users);
       setSummary(res.summary);
+      if (typeof res.settings?.guestTrialMinutes === 'number') {
+        setGuestTrialMinutes(res.settings.guestTrialMinutes);
+        setTrialMinutesDraft(String(res.settings.guestTrialMinutes));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '拉取用户列表失败');
     } finally {
       setLoading(false);
     }
-  }, [authToken]);
+  }, [authToken, setGuestTrialMinutes]);
 
   useEffect(() => {
     fetchUsers();
@@ -163,6 +180,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
     setEditDraft({
       playerName: u.playerName,
       spiritStones: String(u.spiritStones),
+      gachaTickets: String(u.gachaTickets ?? 0),
       realmIndex: u.realmIndex,
       pendingTribulations: u.pendingTribulations > 0 ? 1 : 0,
       clearTribulationCooldown: false,
@@ -223,6 +241,36 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
     }
   };
 
+  const handleSaveTrialSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken || savingSettings) return;
+    const mins = Math.floor(Number(trialMinutesDraft));
+    if (!Number.isFinite(mins) || mins < 0 || mins > 1440) {
+      showToast('err', '试玩分钟数需为 0 ~ 1440 之间的整数（0 表示关闭试玩）');
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const res = await apiClient.adminUpdateSettings(authToken, {
+        guestTrialMinutes: mins,
+      });
+      setGuestTrialMinutes(res.settings.guestTrialMinutes);
+      setTrialMinutesDraft(String(res.settings.guestTrialMinutes));
+      soundEngine.playVictory();
+      showToast(
+        'ok',
+        res.settings.guestTrialMinutes === 0
+          ? '已关闭游客免费试玩（游客须登录/注册后方可游玩）'
+          : `已将全服游客免费试玩时长修改为 ${res.settings.guestTrialMinutes} 分钟`
+      );
+    } catch (err) {
+      soundEngine.playWrong();
+      showToast('err', err instanceof Error ? err.message : '保存系统设置失败');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!authToken || !editingUser || !editDraft) return;
@@ -232,9 +280,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
       return;
     }
     const isProtected = editingUser.isCoreAdmin || editingUser.id === authUser?.id;
+    const ticketsNum = Math.max(0, Math.min(99999, Math.floor(Number(editDraft.gachaTickets) || 0)));
     const payload: AdminUpdateUserPayload = {
       playerName: editDraft.playerName.trim(),
       spiritStones: stonesNum,
+      gachaTickets: ticketsNum,
       realmIndex: editDraft.realmIndex,
       pendingTribulations: editDraft.pendingTribulations,
       clearTribulationCooldown: editDraft.clearTribulationCooldown,
@@ -310,23 +360,72 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                   </span>
                 </h1>
                 <p className="text-[11px] text-slate-400">
-                  查看道友名册 · 管理账号封禁状态 · 调整灵石、境界与应劫状态
+                  道友名册 · 宗门建宗令与监管 · 试玩时长与防刷上限
                 </p>
               </div>
             </div>
           </div>
 
-          <button
-            onClick={() => {
-              soundEngine.playClick();
-              fetchUsers();
-            }}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            刷新列表
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setActiveTab('users');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'users'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" /> 道友与试玩
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setActiveTab('sects');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'sects'
+                    ? 'bg-purple-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" /> 宗门管理
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setActiveTab('gacha');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'gacha'
+                    ? 'bg-fuchsia-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" /> 抽卡配置
+              </button>
+            </div>
+
+            {activeTab === 'users' && (
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  fetchUsers();
+                }}
+                disabled={loading}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                刷新列表
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -350,6 +449,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
           </div>
         )}
 
+        {activeTab === 'sects' && authToken ? (
+          <AdminSectPanel authToken={authToken} onToast={showToast} />
+        ) : activeTab === 'gacha' && authToken ? (
+          <AdminGachaPanel authToken={authToken} onToast={showToast} />
+        ) : (
+          <>
         {/* Summary Metrics */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4">
@@ -393,6 +498,71 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
               当前在线演武房 {summary.activeRooms} 间
             </div>
           </div>
+        </section>
+
+        {/* System Settings: Guest Trial Duration */}
+        <section className="rounded-2xl border border-cyan-500/30 bg-slate-900/75 p-4">
+          <form
+            onSubmit={handleSaveTrialSettings}
+            className="flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5 text-cyan-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
+                  <span>游客免费试玩时长设置</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
+                    当前：{guestTrialMinutes === 0 ? '已关闭试玩' : `${guestTrialMinutes} 分钟`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  未登录游客进入首场对局后开始计时，到期后需注册/登录继续；设为 0 则关闭免费试玩（范围 0~1440 分钟）
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {[0, 3, 5, 10, 15, 30].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setTrialMinutesDraft(String(m))}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                      Number(trialMinutesDraft) === m
+                        ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                        : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-cyan-400/60'
+                    }`}
+                  >
+                    {m === 0 ? '0分(禁)' : `${m}分`}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  step={1}
+                  required
+                  value={trialMinutesDraft}
+                  onChange={(e) => setTrialMinutesDraft(e.target.value)}
+                  className="w-20 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none text-sm font-bold text-cyan-200 text-center"
+                />
+                <span className="text-xs text-slate-400">分钟</span>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 text-xs font-extrabold transition cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSettings ? '保存中…' : '保存设置'}
+              </button>
+            </div>
+          </form>
         </section>
 
         {/* Search & Filter Bar */}
@@ -548,6 +718,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                               +1000
                             </button>
                           </div>
+                          {(u.gachaTickets ?? 0) > 0 && (
+                            <div className="text-[11px] text-fuchsia-300 mt-0.5 flex items-center gap-1">
+                              <Ticket className="w-3 h-3" /> 天机签 {u.gachaTickets}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-3 text-xs text-slate-300">
@@ -610,8 +785,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                   })}
                 </tbody>
               </table>
-            </div>
-          </section>
+              </div>
+            </section>
+          )}
+          </>
         )}
       </main>
 
@@ -693,6 +870,24 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* 天机签（抽卡券） */}
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-300 mb-1.5">
+                  <Ticket className="w-3.5 h-3.5 text-fuchsia-300" />
+                  天机签（抽卡券余额）
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={99999}
+                  value={editDraft.gachaTickets}
+                  onChange={(e) =>
+                    setEditDraft({ ...editDraft, gachaTickets: e.target.value })
+                  }
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-fuchsia-400 outline-none text-sm text-fuchsia-200 font-bold"
+                />
               </div>
 
               {/* 境界 */}

@@ -2,8 +2,15 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { HomeLobby } from './components/HomeLobby';
 import { getCharacterById } from './data/characters';
+import { getSkinById, getSkinsForCharacter, SKINS } from './data/skins';
 import { useGameStore } from './store/useGameStore';
-import type { BattleMode, CampaignStageConfig, MatchSummary, VocabBookId } from './types/game';
+import type {
+  BattleMode,
+  CampaignStageConfig,
+  MatchSummary,
+  SectTaskStartPayload,
+  VocabBookId,
+} from './types/game';
 import { initRenderActivity, setBackdropOccluded } from './utils/renderActivity';
 
 const AdminConsole = lazy(() =>
@@ -16,6 +23,9 @@ const BreakthroughCelebration = lazy(() =>
 );
 const EnglishCampaignModal = lazy(() =>
   import('./components/EnglishCampaignModal').then((m) => ({ default: m.EnglishCampaignModal }))
+);
+const GachaAltar = lazy(() =>
+  import('./components/GachaAltar').then((m) => ({ default: m.GachaAltar }))
 );
 const ImmortalCodex = lazy(() =>
   import('./components/ImmortalCodex').then((m) => ({ default: m.ImmortalCodex }))
@@ -33,6 +43,7 @@ const PvpResultModal = lazy(() =>
   import('./components/PvpResultModal').then((m) => ({ default: m.PvpResultModal }))
 );
 const ResultModal = lazy(() => import('./components/ResultModal').then((m) => ({ default: m.ResultModal })));
+const SectHall = lazy(() => import('./components/SectHall').then((m) => ({ default: m.SectHall })));
 const SkinWardrobe = lazy(() =>
   import('./components/SkinWardrobe').then((m) => ({ default: m.SkinWardrobe }))
 );
@@ -40,21 +51,13 @@ const WrongWordTomb = lazy(() =>
   import('./components/WrongWordTomb').then((m) => ({ default: m.WrongWordTomb }))
 );
 
-const CHAR_BT_CODE: Record<string, string> = {
-  lin_qingfeng: 'lin',
-  su_hongxiu: 'su',
-  mo_chen: 'mo',
-  gu_changge: 'gu',
-  yun_nishang: 'yun',
-  tie_zhan: 'tie',
-};
-
-function preloadBreakthroughArt(characterId: string) {
-  const code = CHAR_BT_CODE[characterId] ?? 'lin';
-  (['major', 'minor'] as const).forEach((kind) => {
-    const img = new Image();
-    img.src = `/assets/breakthrough/bt_${code}_${kind}.webp`;
-  });
+function preloadBreakthroughArt(heroImageUrl?: string) {
+  const stele = new Image();
+  stele.src = '/assets/breakthrough/dao_stele.png';
+  if (heroImageUrl) {
+    const hero = new Image();
+    hero.src = heroImageUrl;
+  }
 }
 
 const ScreenFallback: React.FC = () => (
@@ -71,6 +74,8 @@ type Screen =
   | 'wardrobe'
   | 'wrong_words'
   | 'codex'
+  | 'sect'
+  | 'gacha'
   | 'admin';
 
 export const App: React.FC = () => {
@@ -81,6 +86,7 @@ export const App: React.FC = () => {
     selectedArena,
     pvpQuestionCount,
     equippedCharacterId,
+    equippedSkins,
   } = useGameStore(
     useShallow((s) => ({
       selectedSubject: s.selectedSubject,
@@ -89,6 +95,7 @@ export const App: React.FC = () => {
       selectedArena: s.selectedArena,
       pvpQuestionCount: s.pvpQuestionCount,
       equippedCharacterId: s.equippedCharacterId,
+      equippedSkins: s.equippedSkins,
     }))
   );
   const [screen, setScreen] = useState<Screen>('home');
@@ -103,11 +110,13 @@ export const App: React.FC = () => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCampaignModal, setShowCampaignModal] = useState(false);
   const [activeCampaignConfig, setActiveCampaignConfig] = useState<CampaignStageConfig | null>(null);
+  const [activeSectTask, setActiveSectTask] = useState<SectTaskStartPayload | null>(null);
   const [urlInviteCode, setUrlInviteCode] = useState('');
   const [urlRoomCode, setUrlRoomCode] = useState('');
 
   useEffect(() => {
     initRenderActivity();
+    useGameStore.getState().fetchAppConfig().catch(() => {});
     if (useGameStore.getState().authToken) {
       useGameStore.getState().refreshCloudProfile().catch(() => {});
     }
@@ -168,11 +177,23 @@ export const App: React.FC = () => {
         (campaignOverride ? campaignOverride.bookId : mode === 'demon_trial' ? 'wrong_words' : selectedBook)
     );
     setActiveCampaignConfig(campaignOverride ?? null);
+    setActiveSectTask(null);
     setMatchSummary(null);
     setShowBreakthrough(false);
     setShowCampaignModal(false);
     setBattleKey((k) => k + 1);
     setScreen(mode === 'local_pvp' ? 'local_pvp' : 'battle');
+  };
+
+  const launchSectTaskBattle = (payload: SectTaskStartPayload) => {
+    setActiveBattleMode('sect_task');
+    setActiveBookId(payload.bookId);
+    setActiveCampaignConfig(null);
+    setActiveSectTask(payload);
+    setMatchSummary(null);
+    setShowBreakthrough(false);
+    setBattleKey((k) => k + 1);
+    setScreen('battle');
   };
 
   const handleBattleFinish = (summary: MatchSummary) => {
@@ -183,13 +204,17 @@ export const App: React.FC = () => {
   };
 
   const activeHero = getCharacterById(equippedCharacterId);
+  const activeSkin =
+    getSkinById(equippedSkins[equippedCharacterId] ?? '') ??
+    getSkinsForCharacter(equippedCharacterId)[0] ??
+    SKINS[0];
 
-  // 仅进入应劫破境战时提前把当前角色破境插画载入内存，首屏零多余流量
+  // 仅进入应劫破境战时提前把天道神石与当前角色立绘载入内存，首屏零多余流量
   useEffect(() => {
     if (screen === 'battle' && activeBattleMode === 'tribulation') {
-      preloadBreakthroughArt(activeHero.id);
+      preloadBreakthroughArt(activeSkin.imageUrl);
     }
-  }, [screen, activeBattleMode, activeHero.id]);
+  }, [screen, activeBattleMode, activeSkin.imageUrl]);
 
   return (
     <>
@@ -205,6 +230,7 @@ export const App: React.FC = () => {
           }}
           onOpenOnlinePk={() => {
             if (requireGuestAuthIfLocked()) return;
+            useGameStore.getState().ensureGuestTrialStarted();
             setUrlRoomCode('');
             setMatchSummary(null);
             setScreen('online_pk');
@@ -217,6 +243,8 @@ export const App: React.FC = () => {
             setShowAuthModal(true);
           }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenSect={() => setScreen('sect')}
+          onOpenGacha={() => setScreen('gacha')}
           onOpenAdmin={() => setScreen('admin')}
         />
       )}
@@ -225,6 +253,28 @@ export const App: React.FC = () => {
         {screen === 'wardrobe' && <SkinWardrobe onBack={() => setScreen('home')} />}
 
         {screen === 'admin' && <AdminConsole onBack={() => setScreen('home')} />}
+
+        {screen === 'sect' && (
+          <SectHall
+            onBack={() => setScreen('home')}
+            onOpenAuth={() => {
+              setAuthGateReason(null);
+              setShowAuthModal(true);
+            }}
+            onOpenGacha={() => setScreen('gacha')}
+            onStartSectTask={launchSectTaskBattle}
+          />
+        )}
+
+        {screen === 'gacha' && (
+          <GachaAltar
+            onBack={() => setScreen('home')}
+            onOpenAuth={() => {
+              setAuthGateReason(null);
+              setShowAuthModal(true);
+            }}
+          />
+        )}
 
         {screen === 'wrong_words' && (
           <WrongWordTomb
@@ -265,21 +315,30 @@ export const App: React.FC = () => {
             key={battleKey}
             mode={activeBattleMode}
             subjectId={
-              activeCampaignConfig?.retryMathQuestions?.length
-                ? 'math'
-                : activeBookId === 'wrong_words' || activeCampaignConfig
-                  ? 'english'
-                  : selectedSubject
+              activeBattleMode === 'sect_task' && activeSectTask
+                ? activeSectTask.subjectId
+                : activeCampaignConfig?.retryMathQuestions?.length
+                  ? 'math'
+                  : activeBookId === 'wrong_words' || activeCampaignConfig
+                    ? 'english'
+                    : selectedSubject
             }
-            bookId={activeBookId}
-            mathGradeId={selectedMathGrade}
+            bookId={activeBattleMode === 'sect_task' && activeSectTask ? activeSectTask.bookId : activeBookId}
+            mathGradeId={
+              activeBattleMode === 'sect_task' && activeSectTask
+                ? activeSectTask.mathGradeId
+                : selectedMathGrade
+            }
             arenaId={selectedArena}
             campaignConfig={activeCampaignConfig}
+            sectTaskConfig={activeSectTask}
             onExit={() => {
+              const wasSectTask = activeBattleMode === 'sect_task';
               setMatchSummary(null);
               setShowBreakthrough(false);
               setActiveCampaignConfig(null);
-              setScreen('home');
+              setActiveSectTask(null);
+              setScreen(wasSectTask ? 'sect' : 'home');
             }}
             onFinish={handleBattleFinish}
             onGuestLimitReached={handleGuestLimitReached}
@@ -345,6 +404,9 @@ export const App: React.FC = () => {
           <BreakthroughCelebration
             info={matchSummary.breakthroughInfo}
             characterId={activeHero.id}
+            heroImageUrl={activeSkin.imageUrl}
+            primaryColor={activeSkin.palette.primary}
+            glowColor={activeSkin.palette.glow}
             onContinue={() => {
               // 破境后不再进战报弹窗，直接回主页
               setShowBreakthrough(false);
@@ -382,7 +444,11 @@ export const App: React.FC = () => {
                 setScreen('home');
                 return;
               }
-              if (matchSummary.mode === 'online_pvp') {
+              if (matchSummary.mode === 'sect_task') {
+                setMatchSummary(null);
+                setActiveSectTask(null);
+                setScreen('sect');
+              } else if (matchSummary.mode === 'online_pvp') {
                 setMatchSummary(null);
                 setBattleKey((k) => k + 1);
                 setScreen('online_pk');
@@ -435,9 +501,11 @@ export const App: React.FC = () => {
               }
             }}
             onHome={() => {
+              const wasSect = matchSummary.mode === 'sect_task';
               setMatchSummary(null);
               setActiveCampaignConfig(null);
-              setScreen('home');
+              setActiveSectTask(null);
+              setScreen(wasSect ? 'sect' : 'home');
             }}
           />
         )}

@@ -1,7 +1,7 @@
 import type { CharacterDef } from '../types/game';
 
 /**
- * 六大门派角色均为纯形象与绝学特效差异，不附带任何气血/攻击/会心属性加成（公平竞技）。
+ * 七大门派角色均为纯形象与绝学特效差异，不附带任何气血/攻击/会心属性加成（公平竞技）。
  */
 export const CHARACTERS: CharacterDef[] = [
   {
@@ -128,6 +128,27 @@ export const CHARACTERS: CharacterDef[] = [
       description: '真气满盈时触发专属「苍龙裂地斩」金色苍龙全屏奥义特效（标准绝学 2.0 倍斩击）。',
       damageMultiplier: 2.0,
       vfxType: 'chaos',
+    },
+  },
+  {
+    id: 'yue_shen',
+    name: '月神',
+    title: '太阴月主',
+    sect: '仙域',
+    bio: '广寒仙子临玉阙，一袭月华照万川。仙域太阴月主，冰魄清辉，专属「太阴月华诀」广寒银霜特效。',
+    element: 'ice',
+    hpBonus: 1.0,
+    atkBonus: 1.0,
+    critBonus: 0,
+    defaultSkinId: 'yue_t1',
+    unlockCost: 320,
+    ultimate: {
+      id: 'ult_yuehua',
+      name: '太阴月华诀',
+      subtitle: '广寒月照 · 银霜漫天',
+      description: '真气满盈时触发专属「太阴月华诀」月华银霜全屏奥义特效（标准绝学 2.0 倍斩击）。',
+      damageMultiplier: 2.0,
+      vfxType: 'ice',
     },
   },
 ];

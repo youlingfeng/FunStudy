@@ -33,6 +33,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const {
     authToken,
     authUser,
+    guestTrialMinutes,
     exportCloudProfile,
     setAuthSession,
     logoutAuth,
@@ -40,6 +41,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     useShallow((s) => ({
       authToken: s.authToken,
       authUser: s.authUser,
+      guestTrialMinutes: s.guestTrialMinutes,
       exportCloudProfile: s.exportCloudProfile,
       setAuthSession: s.setAuthSession,
       logoutAuth: s.logoutAuth,
@@ -138,7 +140,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="p-6 space-y-4">
           {guestLimitReached && !authUser && (
             <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/60 text-amber-100 text-xs leading-relaxed font-medium">
-              ✨ <strong>已完成 5 道免费试玩题！</strong>请先注册或登录账号即可继续无限畅玩全部关卡、应劫而升与联机 PK，本地已获得的灵石与修为将自动同步保留。
+              ✨{' '}
+              <strong>
+                {guestTrialMinutes <= 0
+                  ? '当前需登录或注册账号后方可进入闯关与 PK！'
+                  : `免费试玩时长（${guestTrialMinutes} 分钟）已结束！`}
+              </strong>
+              请先注册或登录账号即可继续无限畅玩全部关卡、应劫而升与联机 PK，本地已获得的灵石、闯关进度与修为将自动同步保留。
             </div>
           )}
           {error && (

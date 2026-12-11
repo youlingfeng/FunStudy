@@ -4,6 +4,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Server as SocketIOServer } from 'socket.io';
+import { initGachaModule } from './gachaModule.mjs';
+import { initSectModule } from './sectModule.mjs';
 
 const PORT = Number(process.env.PORT || 3001);
 const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
@@ -57,7 +59,36 @@ db.exec(`
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 `);
+
+const DEFAULT_GUEST_TRIAL_MINUTES = 5;
+
+function getGuestTrialMinutes() {
+  const row = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'guest_trial_minutes'")
+    .get();
+  if (!row) return DEFAULT_GUEST_TRIAL_MINUTES;
+  const parsed = Number(row.value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1440) {
+    return DEFAULT_GUEST_TRIAL_MINUTES;
+  }
+  return Math.floor(parsed);
+}
+
+function setGuestTrialMinutes(minutes) {
+  const safe = Math.max(0, Math.min(1440, Math.floor(Number(minutes))));
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at)
+     VALUES ('guest_trial_minutes', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(String(safe), Date.now());
+  return safe;
+}
 
 function ensureUserSchemaAndAdmins() {
   const cols = db
@@ -127,6 +158,10 @@ function defaultProfile(username) {
     realmIndex: 0,
     exp: 0,
     spiritStones: 120,
+    gachaTickets: 0,
+    gachaPity10: 0,
+    gachaPity50: 0,
+    gachaTotalDraws: 0,
     totalWins: 0,
     totalMatches: 0,
     bestCombo: 0,
@@ -494,7 +529,7 @@ function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   });
   res.end(JSON.stringify(data));
@@ -543,6 +578,7 @@ function formatAdminUserRecord(row) {
     playerName: p.playerName || row.username,
     realmIndex: Math.max(0, Math.min(70, Number(p.realmIndex) || 0)),
     spiritStones: Math.max(0, Number(p.spiritStones) || 0),
+    gachaTickets: Math.max(0, Number(p.gachaTickets) || 0),
     totalWins: Math.max(0, Number(p.totalWins) || 0),
     totalMatches: Math.max(0, Number(p.totalMatches) || 0),
     bestCombo: Math.max(0, Number(p.bestCombo) || 0),
@@ -575,6 +611,27 @@ function requireAdmin(req, res) {
   return row;
 }
 
+const sectModule = initSectModule({
+  db,
+  vocabPools,
+  vocabMaxUnits,
+  sendJson,
+  readBody,
+  getAuthUserFromReq,
+  requireAdmin,
+  defaultProfile,
+  generateCode,
+});
+
+const gachaModule = initGachaModule({
+  db,
+  sendJson,
+  readBody,
+  getAuthUserFromReq,
+  requireAdmin,
+  defaultProfile,
+});
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
   const pathname = url.pathname;
@@ -587,7 +644,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     });
     res.end();
@@ -604,6 +661,12 @@ const server = http.createServer(async (req, res) => {
           high: vocabPools.high.length,
         },
         activeRooms: rooms.size,
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/config') {
+      return sendJson(res, 200, {
+        guestTrialMinutes: getGuestTrialMinutes(),
       });
     }
 
@@ -766,7 +829,36 @@ const server = http.createServer(async (req, res) => {
         totalSpiritStones: users.reduce((acc, u) => acc + u.spiritStones, 0),
         activeRooms: rooms.size,
       };
-      return sendJson(res, 200, { summary, users });
+      return sendJson(res, 200, {
+        summary,
+        users,
+        settings: {
+          guestTrialMinutes: getGuestTrialMinutes(),
+          ...sectModule.getSectSettings(),
+        },
+      });
+    }
+
+    if (req.method === 'PUT' && pathname === '/api/admin/settings') {
+      const adminRow = requireAdmin(req, res);
+      if (!adminRow) return;
+      const body = await readBody(req);
+      let trialSaved = getGuestTrialMinutes();
+      if (body.guestTrialMinutes !== undefined) {
+        const raw = Number(body.guestTrialMinutes);
+        if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0 || raw > 1440) {
+          return sendJson(res, 400, { error: '试玩分钟数需为 0 ~ 1440 之间的整数（0 表示关闭试玩）' });
+        }
+        trialSaved = setGuestTrialMinutes(raw);
+      }
+      const sectLimitsSaved = sectModule.updateSectSettings(body);
+      return sendJson(res, 200, {
+        ok: true,
+        settings: {
+          guestTrialMinutes: trialSaved,
+          ...sectLimitsSaved,
+        },
+      });
     }
 
     const adminUserMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
@@ -848,6 +940,14 @@ const server = http.createServer(async (req, res) => {
         );
       }
 
+      if (body.gachaTickets !== undefined) {
+        const t = Math.floor(Number(body.gachaTickets));
+        if (!Number.isFinite(t) || t < 0 || t > 99_999) {
+          return sendJson(res, 400, { error: '天机签数量需为 0 ~ 99,999 的整数' });
+        }
+        profile.gachaTickets = t;
+      }
+
       if (body.realmIndex !== undefined) {
         const idx = Math.floor(Number(body.realmIndex));
         if (!Number.isFinite(idx) || idx < 0 || idx > 70) {
@@ -916,6 +1016,22 @@ const server = http.createServer(async (req, res) => {
         .slice(0, 30);
 
       return sendJson(res, 200, { entries });
+    }
+
+    if (
+      pathname.startsWith('/api/gacha') ||
+      pathname.startsWith('/api/admin/gacha')
+    ) {
+      const handled = await gachaModule.handleGachaApi(req, res, pathname);
+      if (handled) return;
+    }
+
+    if (
+      pathname.startsWith('/api/sect') ||
+      pathname.startsWith('/api/admin/sect')
+    ) {
+      const handled = await sectModule.handleSectApi(req, res, pathname);
+      if (handled) return;
     }
 
     if (pathname.startsWith('/api/')) {
@@ -1542,6 +1658,7 @@ io.on('connection', (socket) => {
   });
 });
 
+sectModule.startScheduler();
 server.listen(PORT, () => {
-  console.log(`[FunStudy Server] Auth + Cloud Save + Online PK running at http://localhost:${PORT}`);
+  console.log(`[FunStudy Server] Auth + Cloud Save + Online PK + Sect System running at http://localhost:${PORT}`);
 });

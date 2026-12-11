@@ -438,6 +438,231 @@ class SoundEngine {
       osc.stop(t + 0.75);
     });
   }
+
+  public playGachaCharge() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(196, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.65);
+    gain.gain.setValueAtTime(0.03, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.55);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.74);
+  }
+
+  public playGachaReveal(tier: 'low' | 'heaven' | 'immortal' | 'mythic') {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (tier === 'mythic') {
+      this.playThunder(8);
+      const chord = [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1567.98];
+      chord.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        const t = now + i * 0.055;
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.15, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.95);
+      });
+      return;
+    }
+    const notes =
+      tier === 'immortal'
+        ? [392.0, 523.25, 659.25, 783.99, 1046.5]
+        : tier === 'heaven'
+          ? [329.63, 440.0, 587.33, 880.0]
+          : [440.0, 554.37, 659.25];
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tier === 'low' ? 'sine' : 'triangle';
+      const t = now + idx * 0.06;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.48);
+    });
+  }
+
+  /** 《鸣潮》式星漩引力蓄压：深空 Sub-Bass 下潜 + 滤波气流吸入 + 星环泛音 */
+  public playWutheringVortex() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Deep Sub-Bass gravitational swell
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(68, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.85);
+    sub.frequency.exponentialRampToValueAtTime(110, now + 1.12);
+    subGain.gain.setValueAtTime(0.01, now);
+    subGain.gain.linearRampToValueAtTime(0.24, now + 0.78);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 1.18);
+
+    // Filtered cosmic suction swoosh
+    const dur = 1.05;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) {
+      const p = i / ch.length;
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(p, 1.4);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 3.2;
+    bp.frequency.setValueAtTime(220, now);
+    bp.frequency.exponentialRampToValueAtTime(1850, now + dur);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.015, now);
+    nGain.gain.linearRampToValueAtTime(0.16, now + dur * 0.85);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // Shimmering crystalline harmonic
+    const ring = ctx.createOscillator();
+    const rGain = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(440, now + 0.12);
+    ring.frequency.exponentialRampToValueAtTime(1318.5, now + 1.1);
+    rGain.gain.setValueAtTime(0.005, now + 0.12);
+    rGain.gain.linearRampToValueAtTime(0.08, now + 0.92);
+    rGain.gain.exponentialRampToValueAtTime(0.001, now + 1.14);
+    ring.connect(rGain);
+    rGain.connect(ctx.destination);
+    ring.start(now + 0.12);
+    ring.stop(now + 1.16);
+  }
+
+  /** 声痕潮汐共振扫频 + 变色晶体泛音 */
+  public playWutheringWave(tier: 'low' | 'heaven' | 'immortal' | 'mythic') {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const bass = ctx.createOscillator();
+    const bassG = ctx.createGain();
+    bass.type = 'triangle';
+    bass.frequency.setValueAtTime(tier === 'low' ? 110 : 146.8, now);
+    bass.frequency.exponentialRampToValueAtTime(55, now + 0.72);
+    bassG.gain.setValueAtTime(0.2, now);
+    bassG.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    bass.connect(bassG);
+    bassG.connect(ctx.destination);
+    bass.start(now);
+    bass.stop(now + 0.8);
+
+    const chord =
+      tier === 'mythic' || tier === 'immortal'
+        ? [392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5]
+        : tier === 'heaven'
+          ? [329.63, 440.0, 587.33, 880.0, 1174.66]
+          : [293.66, 392.0, 523.25, 659.25];
+    chord.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      const t = now + idx * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.9);
+    });
+  }
+
+  /** 神品专属：碎屏裂空 + 晶体崩碎 + 鸿蒙仙钟重低音爆发 */
+  public playWutheringShatter() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. High-frequency crystalline glass fracture crackle
+    const shardFreqs = [2349, 2793, 3136, 3520, 4186, 5274];
+    shardFreqs.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.028;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.22);
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
+
+    // 2. Massive impact drop + thunderous gong
+    this.playThunder(9);
+    const impact = ctx.createOscillator();
+    const impG = ctx.createGain();
+    impact.type = 'sawtooth';
+    impact.frequency.setValueAtTime(160, now + 0.08);
+    impact.frequency.exponentialRampToValueAtTime(36, now + 0.95);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(640, now + 0.08);
+    lp.frequency.exponentialRampToValueAtTime(90, now + 0.95);
+    impG.gain.setValueAtTime(0.24, now + 0.08);
+    impG.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    impact.connect(lp);
+    lp.connect(impG);
+    impG.connect(ctx.destination);
+    impact.start(now + 0.08);
+    impact.stop(now + 1.05);
+
+    // 3. Radiant celestial mythic fanfare chord
+    const mythicChord = [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1567.98];
+    mythicChord.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      const t = now + 0.14 + i * 0.045;
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.2);
+    });
+  }
+
+  /** 全屏特写破光登场瞬间剑鸣 + 仙钟和弦 */
+  public playWutheringSplash(tier: 'low' | 'heaven' | 'immortal' | 'mythic') {
+    this.playSlash(tier !== 'low');
+    this.playGachaReveal(tier);
+  }
 }
 
 export const soundEngine = new SoundEngine();

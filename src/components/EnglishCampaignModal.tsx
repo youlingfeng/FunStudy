@@ -183,12 +183,23 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                   <div className="text-xs text-amber-200 flex flex-wrap items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span>
-                      已保存错题断点：第{' '}
-                      <strong className="font-mono text-white">
-                        {currentCheckpoint.resumeIndex + 1} / {currentCheckpoint.totalWords}
-                      </strong>{' '}
-                      题「<strong className="text-amber-300">{currentCheckpoint.failedWord}</strong>」
-                      （{currentCheckpoint.failedMeaning}）
+                      {currentCheckpoint.retryWrongWords?.length
+                        ? `待清剿错题：剩 ${currentCheckpoint.retryWrongWords.length} 题（`
+                        : currentCheckpoint.isManualExit
+                          ? '已保存中途退出进度：第 '
+                          : '已保存错题断点：第 '}
+                      {!currentCheckpoint.retryWrongWords?.length && (
+                        <>
+                          <strong className="font-mono text-white">
+                            {currentCheckpoint.resumeIndex + 1} / {currentCheckpoint.totalWords}
+                          </strong>{' '}
+                          题
+                        </>
+                      )}
+                      「<strong className="text-amber-300">{currentCheckpoint.failedWord}</strong>」
+                      {currentCheckpoint.retryWrongWords?.length
+                        ? ` 等）`
+                        : `（${currentCheckpoint.failedMeaning}）`}
                     </span>
                   </div>
                 ) : (
@@ -297,7 +308,11 @@ export const EnglishCampaignModal: React.FC<EnglishCampaignModalProps> = ({
                         <span className="text-slate-500">通关第 {unitNum - 1} 关解锁</span>
                       ) : cp ? (
                         <span className="text-amber-300 font-bold block truncate">
-                          📍 断点 {cp.resumeIndex + 1}/{cp.totalWords} · {cp.failedWord}
+                          {cp.retryWrongWords?.length
+                            ? `⚔ 错题剩 ${cp.retryWrongWords.length} 题`
+                            : cp.isManualExit
+                              ? `⏸ 进度 ${cp.resumeIndex + 1}/${cp.totalWords} · ${cp.failedWord}`
+                              : `📍 断点 ${cp.resumeIndex + 1}/${cp.totalWords} · ${cp.failedWord}`}
                         </span>
                       ) : isCleared ? (
                         <span className="text-emerald-300">✓ 已通关（可重刷）</span>

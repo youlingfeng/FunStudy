@@ -150,19 +150,19 @@ export const RealmConduitBar: React.FC<RealmConduitBarProps> = React.memo(({ rea
               >
                 {/* Layer 1: Molten Liquid Gold Shimmering Stream */}
                 <div
-                  className="absolute inset-0 anim-liquid-gold"
+                  className="absolute inset-0"
                   style={{
                     backgroundImage:
                       'linear-gradient(90deg, #b45309 0%, #f59e0b 18%, #fef08a 38%, #fbbf24 56%, #fde047 76%, #d97706 92%, #b45309 100%)',
                   }}
                 />
 
-                {/* Layer 2: Drifting Translucent Liquid Ripples & Spirit Bubbles */}
+                {/* Layer 2: Seamless Stripe-Free Molten Gold Light Surge (无栅格纯流金光涌) */}
                 <div
-                  className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-65"
+                  className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-80"
                   style={{
                     backgroundImage:
-                      'repeating-linear-gradient(108deg, transparent 0px, transparent 14px, rgba(255,251,235,0.7) 18px, rgba(254,240,138,0.35) 24px, transparent 30px)',
+                      'linear-gradient(90deg, rgba(255,251,235,0) 0%, rgba(254,240,138,0.42) 7%, rgba(255,255,255,0.86) 12.5%, rgba(253,224,71,0.40) 18%, rgba(255,251,235,0) 25%, rgba(254,240,138,0.42) 32%, rgba(255,255,255,0.86) 37.5%, rgba(253,224,71,0.40) 43%, rgba(255,251,235,0) 50%, rgba(254,240,138,0.42) 57%, rgba(255,255,255,0.86) 62.5%, rgba(253,224,71,0.40) 68%, rgba(255,251,235,0) 75%, rgba(254,240,138,0.42) 82%, rgba(255,255,255,0.86) 87.5%, rgba(253,224,71,0.40) 93%, rgba(255,251,235,0) 100%)',
                   }}
                 />
 

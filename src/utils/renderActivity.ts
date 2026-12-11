@@ -1,11 +1,11 @@
 /**
- * Global Render Activity Controller
+ * Global Render Activity & Power-Saving Controller
  *
- * Automatically pauses WebGL shaders, 2D VFX canvases, and CSS animations when:
+ * Automatically pauses ALL WebGL shaders, rAF loops, background timers, and CSS animations when:
  * 1. The browser tab is hidden (`document.hidden`)
- * 2. The browser window loses OS focus (`window.blur` — e.g. user switches to another desktop app)
- * 3. The user is idle with no pointer/keyboard/scroll activity for 15 seconds (keeps laptop fans silent!)
- * 4. A fullscreen/overlay modal completely covers the background (`backdropOccluded`)
+ * 2. The browser window is NOT the topmost active OS window (`window.blur` / `pagehide` / `!document.hasFocus()`)
+ * 3. The user has no pointer/keyboard/wheel/touch/scroll activity for 15 seconds on ANY page or subpage (`userIdle`)
+ * 4. (Backdrop-only) A fullscreen/overlay modal completely covers the background (`backdropOccluded`)
  */
 
 type Listener = () => void;
@@ -20,19 +20,22 @@ let reducedMotion = false;
 let idleTimerId: number | null = null;
 let lastActivityMarkMs = 0;
 
-const windowListeners = new Set<Listener>();
+const appPauseListeners = new Set<Listener>();
 const backdropListeners = new Set<Listener>();
 
 function isDocumentHidden(): boolean {
   return typeof document !== 'undefined' && document.hidden;
 }
 
-/** True when the browser window is unfocused (not topmost), tab is hidden, or user is idle. */
+/**
+ * True when the browser window is unfocused (not topmost OS app), tab is hidden,
+ * or the user has been idle on any page/subpage for >= 15s.
+ */
 export function isAppPaused(): boolean {
   return isDocumentHidden() || windowBlurred || userIdle;
 }
 
-/** True when background WebGL / 2D VFX canvases should actively animate. */
+/** True when background WebGL canvases & showcase schedulers behind modals should actively animate. */
 export function isBackdropActive(): boolean {
   return !isAppPaused() && !backdropOccluded;
 }
@@ -49,7 +52,7 @@ function syncRootClass() {
 
 function notifyAll() {
   syncRootClass();
-  windowListeners.forEach((fn) => fn());
+  appPauseListeners.forEach((fn) => fn());
   backdropListeners.forEach((fn) => fn());
 }
 
@@ -57,6 +60,10 @@ function armIdleTimer() {
   if (typeof window === 'undefined') return;
   if (idleTimerId !== null) {
     window.clearTimeout(idleTimerId);
+  }
+  if (isDocumentHidden() || windowBlurred) {
+    idleTimerId = null;
+    return;
   }
   idleTimerId = window.setTimeout(() => {
     idleTimerId = null;
@@ -69,7 +76,7 @@ function armIdleTimer() {
 
 function markUserActivity() {
   const now = performance.now();
-  // Throttle pointermove re-arming to at most once every 800ms unless waking from idle
+  // Throttle high-frequency pointermove/scroll unless waking from paused state
   if (!userIdle && !windowBlurred && now - lastActivityMarkMs < 800) {
     return;
   }
@@ -86,6 +93,11 @@ function markUserActivity() {
 export function initRenderActivity(): void {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
+
+  // Accurately detect if the window is already unfocused when the app initializes
+  if (typeof document !== 'undefined' && typeof document.hasFocus === 'function') {
+    windowBlurred = !document.hasFocus();
+  }
 
   const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   if (mq) {
@@ -127,7 +139,9 @@ export function initRenderActivity(): void {
         idleTimerId = null;
       }
     } else {
-      if (document.hasFocus?.()) {
+      if (typeof document.hasFocus === 'function') {
+        windowBlurred = !document.hasFocus();
+      } else {
         windowBlurred = false;
       }
       userIdle = false;
@@ -137,12 +151,14 @@ export function initRenderActivity(): void {
   };
 
   window.addEventListener('blur', onBlur);
+  window.addEventListener('pagehide', onBlur);
   window.addEventListener('focus', onFocus);
   window.addEventListener('pageshow', onFocus);
   window.addEventListener('pointerdown', markUserActivity, { passive: true });
   window.addEventListener('pointermove', markUserActivity, { passive: true });
   window.addEventListener('keydown', markUserActivity, { passive: true });
   window.addEventListener('wheel', markUserActivity, { passive: true });
+  window.addEventListener('scroll', markUserActivity, { passive: true, capture: true });
   window.addEventListener('touchstart', markUserActivity, { passive: true });
   document.addEventListener('visibilitychange', onVisibility);
 
@@ -156,18 +172,20 @@ export function setBackdropOccluded(occluded: boolean): void {
   backdropListeners.forEach((fn) => fn());
 }
 
+/** Subscribe to global app pause/resume (tab hidden, window not topmost, or 15s idle on any page/subpage). */
+export function subscribeAppPause(listener: Listener): () => void {
+  initRenderActivity();
+  appPauseListeners.add(listener);
+  return () => {
+    appPauseListeners.delete(listener);
+  };
+}
+
+/** Subscribe to backdrop activity (app active AND not occluded by an overlay modal). */
 export function subscribeBackdropActivity(listener: Listener): () => void {
   initRenderActivity();
   backdropListeners.add(listener);
   return () => {
     backdropListeners.delete(listener);
-  };
-}
-
-export function subscribeAppPause(listener: Listener): () => void {
-  initRenderActivity();
-  windowListeners.add(listener);
-  return () => {
-    windowListeners.delete(listener);
   };
 }

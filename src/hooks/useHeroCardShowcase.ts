@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HeroCardVfxEvent } from '../components/HeroCardVfxOverlay';
 import { soundEngine } from '../engines/soundEngine';
 import type { PetDef, WeaponDef } from '../types/game';
-import { isBackdropActive, prefersReducedMotion } from '../utils/renderActivity';
+import {
+  isBackdropActive,
+  prefersReducedMotion,
+  subscribeBackdropActivity,
+} from '../utils/renderActivity';
 
 interface UseHeroCardShowcaseOptions {
   weapon?: WeaponDef | null;
@@ -117,7 +121,7 @@ export function useHeroCardShowcase({
     prevWeaponIdRef.current = nextId;
   }, [triggerMount, triggerOnChange, weapon?.id]);
 
-  // Periodic staggered idle scheduler (pauses automatically via isBackdropActive()!)
+  // Periodic staggered idle scheduler (completely clears timers when idle / unfocused / occluded!)
   useEffect(() => {
     if (!autoSchedule || prefersReducedMotion()) return;
 
@@ -137,13 +141,37 @@ export function useHeroCardShowcase({
       else if (kind === 'mount') triggerMount(false);
     };
 
-    // First showcase arrives gently after 3.2s, then staggered every 7.2s
-    const initialTimer = window.setTimeout(runNext, 3200);
-    const intervalId = window.setInterval(runNext, 7200);
+    let initialTimer: number | null = null;
+    let intervalId: number | null = null;
+
+    const stopTimers = () => {
+      if (initialTimer !== null) {
+        window.clearTimeout(initialTimer);
+        initialTimer = null;
+      }
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const syncTimers = () => {
+      if (!isBackdropActive()) {
+        stopTimers();
+        return;
+      }
+      if (intervalId === null) {
+        initialTimer = window.setTimeout(runNext, 3200);
+        intervalId = window.setInterval(runNext, 7200);
+      }
+    };
+
+    const unsub = subscribeBackdropActivity(syncTimers);
+    syncTimers();
 
     return () => {
-      window.clearTimeout(initialTimer);
-      window.clearInterval(intervalId);
+      unsub();
+      stopTimers();
     };
   }, [artifact, autoSchedule, pet, triggerArtifact, triggerMount, triggerPet, weapon]);
 

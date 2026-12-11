@@ -27,7 +27,6 @@ import { useGameStore } from '../store/useGameStore';
 import type { WeaponDef } from '../types/game';
 import { DomainThumbnail } from './DomainShaderCanvas';
 import { WardrobeHeroCard } from './WardrobeHeroCard';
-import { ModularHeroAvatar } from './ModularHeroAvatar';
 import { WeaponVisual } from './WeaponVisual';
 import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
 
@@ -54,11 +53,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
     equippedDomainId,
     equipDomain,
     unlockDomain,
-    avatarStyle,
-    setAvatarStyle,
-    p2CharacterId,
     equipCharacter,
-    setP2Character,
     unlockCharacter,
     equipSkin,
     unlockSkin,
@@ -86,11 +81,7 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
       equippedDomainId: s.equippedDomainId,
       equipDomain: s.equipDomain,
       unlockDomain: s.unlockDomain,
-      avatarStyle: s.avatarStyle,
-      setAvatarStyle: s.setAvatarStyle,
-      p2CharacterId: s.p2CharacterId,
       equipCharacter: s.equipCharacter,
-      setP2Character: s.setP2Character,
       unlockCharacter: s.unlockCharacter,
       equipSkin: s.equipSkin,
       unlockSkin: s.unlockSkin,
@@ -304,36 +295,6 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Avatar Model Style Toggle (Default Portrait vs Modular 2D Paper-Doll) */}
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-cyan-500/40 text-[11px]">
-              <button
-                onClick={() => {
-                  soundEngine.playClick();
-                  setAvatarStyle('portrait');
-                }}
-                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
-                  avatarStyle === 'portrait'
-                    ? 'bg-purple-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                原版立绘
-              </button>
-              <button
-                onClick={() => {
-                  soundEngine.playClick();
-                  setAvatarStyle('modular');
-                }}
-                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
-                  avatarStyle === 'modular'
-                    ? 'bg-cyan-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                2D分层换装
-              </button>
-            </div>
-
             <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800">
               {(
                 [
@@ -449,10 +410,10 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
           <div className="lg:col-span-7 flex flex-col gap-4">
             <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
               <div className="flex items-center justify-between mb-2.5">
-                <h3 className="font-serif-sc text-sm font-bold text-white">六大门派</h3>
+                <h3 className="font-serif-sc text-sm font-bold text-white">七大门派</h3>
                 <span className="text-xs text-slate-400">点击切换预览</span>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
                 {CHARACTERS.map((char) => {
                   const selected = char.id === activeChar.id;
                   const owned = ownedCharacters.includes(char.id);
@@ -496,36 +457,20 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                       <Coins className="w-4 h-4" /> 消耗 {activeChar.unlockCost} 灵石迎请
                     </button>
                   ) : (
-                    <>
-                      <button
-                        onClick={() => {
-                          soundEngine.playClick();
-                          equipCharacter(activeChar.id);
-                          showToast(`1P 已切换为 ${activeChar.name}`);
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          isCharEquipped
-                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                            : 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200'
-                        }`}
-                      >
-                        {isCharEquipped ? '✓ 当前 1P 出战' : '设为 1P 出战'}
-                      </button>
-                      <button
-                        onClick={() => {
-                          soundEngine.playClick();
-                          setP2Character(activeChar.id);
-                          showToast(`同屏 2P 已设为 ${activeChar.name}`);
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          p2CharacterId === activeChar.id
-                            ? 'bg-rose-500/20 border-rose-400 text-rose-300'
-                            : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                        }`}
-                      >
-                        {p2CharacterId === activeChar.id ? '✓ 当前 2P' : '设为双人 2P'}
-                      </button>
-                    </>
+                    <button
+                      onClick={() => {
+                        soundEngine.playClick();
+                        equipCharacter(activeChar.id);
+                        showToast(`已切换出战角色为 ${activeChar.name}`);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                        isCharEquipped
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                          : 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200'
+                      }`}
+                    >
+                      {isCharEquipped ? '✓ 当前出战中' : '设为出战角色'}
+                    </button>
                   )}
                 </div>
               </div>
@@ -599,22 +544,14 @@ export const SkinWardrobe: React.FC<SkinWardrobeProps> = ({ onBack }) => {
                           className="absolute inset-2 rounded-full blur-md opacity-35"
                           style={{ backgroundColor: skin.palette.primary }}
                         />
-                        {avatarStyle === 'modular' ? (
-                          <ModularHeroAvatar
-                            skin={skin}
-                            weapon={activeWeapon}
-                            className="relative h-full w-auto"
-                          />
-                        ) : (
-                          <img
-                            src={skin.imageUrl}
-                            alt={skin.name}
-                            loading="lazy"
-                            decoding="async"
-                            style={{ filter: skin.imageFilter }}
-                            className="relative h-full w-auto object-contain drop-shadow"
-                          />
-                        )}
+                        <img
+                          src={skin.imageUrl}
+                          alt={skin.name}
+                          loading="lazy"
+                          decoding="async"
+                          style={{ filter: skin.imageFilter }}
+                          className="relative h-full w-auto object-contain drop-shadow"
+                        />
                       </div>
 
                       <div>

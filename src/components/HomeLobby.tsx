@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   BookOpen,
+  Building2,
   Calculator,
   Clock,
   Cloud,
@@ -24,7 +25,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { CHARACTERS, getCharacterById } from '../data/characters';
+import { getCharacterById } from '../data/characters';
 import { getDomainById } from '../data/domains';
 import { getPetById } from '../data/pets';
 import {
@@ -37,14 +38,16 @@ import { getSkinById, RARITY_STYLE_MAP } from '../data/skins';
 import { VOCAB_BOOKS } from '../data/vocab';
 import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
 import { MATH_GRADES } from '../engines/mathQuestionEngine';
+import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { loadVocabManifest } from '../engines/vocabLoader';
-import { GUEST_FREE_QUESTION_LIMIT, useGameStore } from '../store/useGameStore';
-import type { BattleMode, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
+import { useGameStore } from '../store/useGameStore';
+import type { BattleMode, MySectPayload, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { HeroCardVfxOverlay } from './HeroCardVfxOverlay';
 import { RealmConduitBar } from './RealmConduitBar';
 import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
+import { isAppPaused, subscribeAppPause } from '../utils/renderActivity';
 
 interface HomeLobbyProps {
   onStartBattle: (mode: BattleMode) => void;
@@ -54,6 +57,8 @@ interface HomeLobbyProps {
   onOpenCodex: () => void;
   onOpenAuth: () => void;
   onOpenLeaderboard: () => void;
+  onOpenSect: () => void;
+  onOpenGacha: () => void;
   onOpenAdmin: () => void;
 }
 
@@ -63,6 +68,75 @@ function formatCooldown(ms: number): string {
   const sec = totalSec % 60;
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
+
+interface GuestTrialAuthButtonProps {
+  authUsername: string | null;
+  guestTrialMinutes: number;
+  guestTrialStartedAt: number | null;
+  onClick: () => void;
+}
+
+const GuestTrialAuthButton: React.FC<GuestTrialAuthButtonProps> = React.memo(
+  ({ authUsername, guestTrialMinutes, guestTrialStartedAt, onClick }) => {
+    const [nowTs, setNowTs] = useState(() => Date.now());
+
+    useEffect(() => {
+      if (authUsername || !guestTrialStartedAt || guestTrialMinutes <= 0) return;
+      let id: number | null = null;
+      const sync = () => {
+        if (isAppPaused()) {
+          if (id !== null) {
+            window.clearInterval(id);
+            id = null;
+          }
+          return;
+        }
+        setNowTs(Date.now());
+        if (id === null) {
+          id = window.setInterval(() => setNowTs(Date.now()), 1000);
+        }
+      };
+      const unsub = subscribeAppPause(sync);
+      sync();
+      return () => {
+        unsub();
+        if (id !== null) window.clearInterval(id);
+      };
+    }, [authUsername, guestTrialMinutes, guestTrialStartedAt]);
+
+    const totalMs = Math.max(0, guestTrialMinutes) * 60 * 1000;
+    const remMs = authUsername
+      ? Number.POSITIVE_INFINITY
+      : totalMs <= 0
+        ? 0
+        : guestTrialStartedAt
+          ? Math.max(0, guestTrialStartedAt + totalMs - nowTs)
+          : totalMs;
+    const locked = !authUsername && remMs <= 0;
+
+    return (
+      <button
+        onClick={onClick}
+        className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
+          authUsername
+            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+            : locked
+              ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-200'
+              : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/45 text-cyan-200'
+        }`}
+      >
+        <Cloud className="w-4 h-4" />
+        {authUsername
+          ? `${authUsername} · 邀请码`
+          : locked
+            ? '🔒 试玩结束 · 注册继续'
+            : guestTrialStartedAt
+              ? `登录 / 注册（试玩剩 ${formatCooldown(remMs)}）`
+              : `登录 / 注册（试玩 ${guestTrialMinutes} 分钟）`}
+      </button>
+    );
+  }
+);
 
 interface TribulationBreakthroughBarProps {
   isMaxRealm: boolean;
@@ -90,9 +164,26 @@ const TribulationBreakthroughBar: React.FC<TribulationBreakthroughBarProps> = Re
 
     useEffect(() => {
       if (!tribulationCooldownUntil || tribulationCooldownUntil <= Date.now()) return;
-      setNowTs(Date.now());
-      const id = window.setInterval(() => setNowTs(Date.now()), 1000);
-      return () => window.clearInterval(id);
+      let id: number | null = null;
+      const sync = () => {
+        if (isAppPaused()) {
+          if (id !== null) {
+            window.clearInterval(id);
+            id = null;
+          }
+          return;
+        }
+        setNowTs(Date.now());
+        if (id === null) {
+          id = window.setInterval(() => setNowTs(Date.now()), 1000);
+        }
+      };
+      const unsub = subscribeAppPause(sync);
+      sync();
+      return () => {
+        unsub();
+        if (id !== null) window.clearInterval(id);
+      };
     }, [tribulationCooldownUntil]);
 
     const cooldownMs = tribulationCooldownUntil ? Math.max(0, tribulationCooldownUntil - nowTs) : 0;
@@ -175,6 +266,8 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   onOpenCodex,
   onOpenAuth,
   onOpenLeaderboard,
+  onOpenSect,
+  onOpenGacha,
   onOpenAdmin,
 }) => {
   const {
@@ -182,6 +275,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     setPlayerName,
     realmIndex,
     spiritStones,
+    gachaTickets,
     totalWins,
     totalMatches,
     bestCombo,
@@ -203,8 +297,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     equippedArtifactId,
     equippedPetId,
     equippedDomainId,
-    p2CharacterId,
-    setP2Character,
     pvpQuestionCount,
     setPvpQuestionCount,
     wrongWords,
@@ -214,8 +306,10 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     tribulationFailCount,
     tribulationCooldownUntil,
     tribulationWrongQueue,
-    guestAnsweredCount,
+    guestTrialMinutes,
+    guestTrialStartedAt,
     authUser,
+    authToken,
     muted,
     toggleMute,
     canAttemptTribulation,
@@ -234,6 +328,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       setPlayerName: s.setPlayerName,
       realmIndex: s.realmIndex,
       spiritStones: s.spiritStones,
+      gachaTickets: s.gachaTickets,
       totalWins: s.totalWins,
       totalMatches: s.totalMatches,
       bestCombo: s.bestCombo,
@@ -255,8 +350,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       equippedArtifactId: s.equippedArtifactId,
       equippedPetId: s.equippedPetId,
       equippedDomainId: s.equippedDomainId,
-      p2CharacterId: s.p2CharacterId,
-      setP2Character: s.setP2Character,
       pvpQuestionCount: s.pvpQuestionCount,
       setPvpQuestionCount: s.setPvpQuestionCount,
       wrongWords: s.wrongWords,
@@ -266,8 +359,10 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       tribulationFailCount: s.tribulationFailCount,
       tribulationCooldownUntil: s.tribulationCooldownUntil,
       tribulationWrongQueue: s.tribulationWrongQueue,
-      guestAnsweredCount: s.guestAnsweredCount,
+      guestTrialMinutes: s.guestTrialMinutes,
+      guestTrialStartedAt: s.guestTrialStartedAt,
       authUser: s.authUser,
+      authToken: s.authToken,
       muted: s.muted,
       toggleMute: s.toggleMute,
       canAttemptTribulation: s.canAttemptTribulation,
@@ -293,11 +388,28 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(playerName);
   const [manifest, setManifest] = useState<VocabManifest | null>(null);
+  const [mySect, setMySect] = useState<MySectPayload | null>(null);
   const [, setCooldownTick] = useState(0);
 
   useEffect(() => {
     loadVocabManifest().then((m) => setManifest(m));
   }, []);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let alive = true;
+    apiClient
+      .getMySect(authToken)
+      .then((res) => {
+        if (alive) setMySect(res);
+      })
+      .catch(() => {
+        if (alive) setMySect(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [authToken]);
 
   // Single one-shot timeout at exact cooldown expiry (no 1-second full-lobby re-renders!)
   useEffect(() => {
@@ -345,9 +457,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     Object.keys(wrongWords).length
   );
   const currentBookUnits = manifest?.books?.[selectedBook]?.units ?? 0;
-
-  const guestRemaining = Math.max(0, GUEST_FREE_QUESTION_LIMIT - (guestAnsweredCount ?? 0));
-  const isGuestLockedNow = !authUser && guestRemaining <= 0;
 
   const saveName = () => {
     setPlayerName(nameDraft);
@@ -421,23 +530,39 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               )}
             </div>
 
-            <button
+            <GuestTrialAuthButton
+              authUsername={authUser?.username ?? null}
+              guestTrialMinutes={guestTrialMinutes}
+              guestTrialStartedAt={guestTrialStartedAt}
               onClick={() => {
                 soundEngine.playClick();
                 onOpenAuth();
               }}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
-                authUser
-                  ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
-                  : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/45 text-cyan-200'
-              }`}
+            />
+
+            <button
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenGacha();
+              }}
+              className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-amber-500/20 hover:from-fuchsia-500/30 hover:to-amber-500/30 border border-fuchsia-400/50 text-fuchsia-200 text-xs sm:text-sm font-extrabold transition cursor-pointer"
             >
-              <Cloud className="w-4 h-4" />
-              {authUser
-                ? `${authUser.username} · 邀请码`
-                : isGuestLockedNow
-                  ? '🔒 注册后继续玩'
-                  : `登录 / 注册（试玩剩 ${guestRemaining} 题）`}
+              <Sparkles className="w-4 h-4 text-amber-300" /> 天机抽卡
+              {gachaTickets > 0 && (
+                <span className="px-1.5 rounded-full bg-fuchsia-500 text-white text-[10px] font-black">
+                  {gachaTickets}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSect();
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/45 text-indigo-200 text-xs sm:text-sm font-bold transition cursor-pointer"
+            >
+              <Building2 className="w-4 h-4 text-indigo-300" /> 宗门
             </button>
 
             <button
@@ -647,11 +772,11 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
               <button
                 onClick={() => {
                   devResetGuestLimit();
-                  notifyDev('已重置游客 5 题试玩次数');
+                  notifyDev(`已重置游客试玩倒计时（当前 ${guestTrialMinutes} 分钟）`);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold cursor-pointer"
               >
-                👤 重置游客5题
+                👤 重置游客试玩时长
               </button>
               <button
                 onClick={() => {
@@ -755,17 +880,17 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   }}
                 >
                   <div
-                    className="absolute inset-0 anim-liquid-gold"
+                    className="absolute inset-0"
                     style={{
                       backgroundImage:
                         'linear-gradient(90deg, #b45309 0%, #f59e0b 25%, #fef08a 50%, #fbbf24 75%, #b45309 100%)',
                     }}
                   />
                   <div
-                    className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-60"
+                    className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-80"
                     style={{
                       backgroundImage:
-                        'repeating-linear-gradient(108deg, transparent 0px, transparent 12px, rgba(255,251,235,0.65) 16px, transparent 22px)',
+                        'linear-gradient(90deg, rgba(255,251,235,0) 0%, rgba(254,240,138,0.45) 14%, rgba(255,255,255,0.88) 25%, rgba(253,224,71,0.42) 36%, rgba(255,251,235,0) 50%, rgba(254,240,138,0.45) 64%, rgba(255,255,255,0.88) 75%, rgba(253,224,71,0.42) 86%, rgba(255,251,235,0) 100%)',
                     }}
                   />
                   <div className="absolute inset-x-0 top-[1px] h-[3px] bg-gradient-to-b from-white/65 to-transparent" />
@@ -808,7 +933,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
 
             <div className="absolute top-3 left-4 right-4 flex items-center justify-between z-20 gap-2">
               <div className="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-xs font-serif-sc text-cyan-200 truncate">
-                {hero.sect} · {hero.name}
+                {mySect?.sect
+                  ? `${mySect.sect.name} · ${mySect.myRole === 'master' ? '门主' : '弟子'}`
+                  : '化外散修'}
               </div>
               <button
                 onClick={onOpenWardrobe}
@@ -816,7 +943,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   RARITY_STYLE_MAP[skin.rarity].badge
                 }`}
               >
-                {skin.rarity}·{skin.name}
+                {hero.name}·{skin.name}
               </button>
             </div>
 
@@ -1064,16 +1191,29 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     {
                       id: 'execute_spell',
                       label: selectedSubject === 'math' ? '⚔ 心算斩杀（推荐）' : '⚔ 拼写斩杀（推荐）',
+                      tip:
+                        selectedSubject === 'math'
+                          ? '平时为四选一速算；当BOSS血量≤35%、真气满100%或每第4回合时触发心算输入斩杀（1.55x破防暴击、时限+5秒）'
+                          : '平时为四选一（英译中/中译英/听音辨词）；当BOSS血量≤35%、真气满100%或每第4回合时触发单词拼写斩杀（1.55x破防暴击、时限+5秒）',
                     },
-                    { id: 'choice_only', label: '标准四选一' },
+                    {
+                      id: 'choice_only',
+                      label: '标准四选一',
+                      tip: '全程均为四选一选择题，不会出现拼写/输入斩杀题，节奏最快',
+                    },
                     {
                       id: 'pure_spell',
                       label: selectedSubject === 'math' ? '纯心算输入' : '纯拼写历练',
+                      tip:
+                        selectedSubject === 'math'
+                          ? '每回合均为手输得数的心算斩杀题（每题限时+5秒，答对即触发1.55x破防暴击）'
+                          : '每回合均为单词拼写斩杀题（每题限时+5秒，答对即触发1.55x破防暴击，强效练拼写）',
                     },
-                  ] as Array<{ id: QuestionPreference; label: string }>
+                  ] as Array<{ id: QuestionPreference; label: string; tip: string }>
                 ).map((item) => (
                   <button
                     key={item.id}
+                    title={item.tip}
                     onClick={() => {
                       soundEngine.playClick();
                       setQuestionPreference(item.id);
@@ -1162,7 +1302,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                       return (
                         <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
                           {cp
-                            ? `第 ${prog.unlockedUnit} 关（断点 ${cp.resumeIndex + 1}/${cp.totalWords}「${cp.failedWord}」），通关解锁应劫破境！`
+                            ? cp.retryWrongWords?.length
+                              ? `第 ${prog.unlockedUnit} 关（待清错题剩 ${cp.retryWrongWords.length} 题），清剿后通关解锁应劫！`
+                              : `第 ${prog.unlockedUnit} 关（${cp.isManualExit ? '已存进度' : '断点'} ${cp.resumeIndex + 1}/${cp.totalWords}「${cp.failedWord}」），下次继续闯关！`
                             : `迎战山海经邪魔 BOSS！已解锁第 ${prog.unlockedUnit} 关，每通关 1 单元解锁 1 次应劫。`}
                         </p>
                       );
@@ -1173,16 +1315,29 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                         unlockedStage: 1,
                         clearedStages: [],
                       };
+                      const mCp =
+                        mProg.checkpoint && mProg.checkpoint.stage === mProg.unlockedStage
+                          ? mProg.checkpoint
+                          : null;
                       return (
                         <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
-                          当前第 {mProg.unlockedStage} 关（15题 · 错4题失败），斩杀山海经 BOSS 获灵石并解锁应劫！
+                          {mCp
+                            ? mCp.retryMathQuestions?.length
+                              ? `第 ${mProg.unlockedStage} 关（待清错题剩 ${mCp.retryMathQuestions.length} 题），继续进入自动清剿错题！`
+                              : `第 ${mProg.unlockedStage} 关（已存进度 ${mCp.resumeIndex + 1}/${mCp.totalQuestions} 题），下次进入自动继续！`
+                            : `当前第 ${mProg.unlockedStage} 关（15题 · 错4题失败），斩杀山海经 BOSS 获灵石并解锁应劫！`}
                         </p>
                       );
                     })()
                   )}
                 </div>
                 <div className="mt-3 text-xs font-extrabold text-white/95">
-                  {selectedSubject === 'english' ? '选择关卡出剑 →' : '迎战邪魔 BOSS →'}
+                  {selectedSubject === 'english'
+                    ? '选择关卡出剑 →'
+                    : mathCampaign?.[selectedMathGrade]?.checkpoint?.stage ===
+                        (mathCampaign?.[selectedMathGrade]?.unlockedStage ?? 1)
+                      ? '继续上次进度 →'
+                      : '迎战邪魔 BOSS →'}
                 </div>
               </button>
 
@@ -1218,31 +1373,19 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     同屏双雄论剑
                   </div>
                   <p className="text-[10px] text-purple-100/85 mt-1 leading-snug">
-                    独立随机零等待 · 6连击爆2x大招！1P(ASDF) vs 2P(JKL;)
+                    独立随机零等待 · 6连击爆2x大招！左(ASDF) vs 右(JKL;) · 对手随机门派
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5 mt-2">
+                  <div className="mt-2">
                     <select
                       value={pvpQuestionCount}
                       onChange={(e) => setPvpQuestionCount(Number(e.target.value) as PvpQuestionCount)}
                       title="选择本局题量（自动分配血量）"
-                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/85 border border-amber-300/40 px-1.5 py-1 text-amber-200 font-bold outline-none cursor-pointer"
+                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/85 border border-amber-300/40 px-2 py-1 text-amber-200 font-bold outline-none cursor-pointer"
                     >
                       <option value={10}>10题(200血)</option>
                       <option value={15}>15题(300血)</option>
                       <option value={20}>20题(400血)</option>
                       <option value={30}>30题(600血)</option>
-                    </select>
-                    <select
-                      value={p2CharacterId}
-                      onChange={(e) => setP2Character(e.target.value)}
-                      title="选择 2P 出战门派"
-                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/80 border border-white/20 px-1.5 py-1 text-purple-100 outline-none cursor-pointer"
-                    >
-                      {CHARACTERS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          2P:{c.name}
-                        </option>
-                      ))}
                     </select>
                   </div>
                 </div>

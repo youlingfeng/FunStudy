@@ -18,14 +18,15 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
 import { ARENAS, getRealmByIndex } from '../data/realms';
 import { getSkinById } from '../data/skins';
 import { getArtifactById, getSpiritWeaponById, getWeaponById } from '../data/weapons';
+import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { RoundTimerDisplay } from './RoundTimerDisplay';
 import { soundEngine } from '../engines/soundEngine';
-import { ArenaVfxEngine } from '../engines/vfxCanvas';
 import { useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
@@ -236,6 +237,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   }, [maxUnitsForRuleBook, ruleBook, ruleMathGrade, ruleMaxUnit, ruleQuestionCount, ruleSubject, ruleUnitScope]);
 
   const socketRef = useRef<Socket | null>(null);
+  const battleVfxRef = useRef<BattleVfxHandle | null>(null);
   const [connected, setConnected] = useState(false);
   const [lobbyState, setLobbyState] = useState<'menu' | 'waiting_room' | 'queuing' | 'playing'>(
     'menu'
@@ -285,8 +287,6 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const wrongReviewsRef = useRef<WrongQuestionReview[]>([]);
 
   // Canvas VFX
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const vfxRef = useRef<ArenaVfxEngine | null>(null);
 
   const arena = useMemo(
     () => ARENAS.find((a) => a.id === (room?.arenaId ?? selectedArena)) ?? ARENAS[0],
@@ -474,8 +474,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             const defSide: 'left' | 'right' = isLeftAtk ? 'right' : 'left';
             const atkPlayer = act.attacker === 'p1' ? nextRoom.p1 : nextRoom.p2;
             const atkSkin = getSkinById(atkPlayer?.skinId ?? 'lin_t1');
-            const atkWeapon = getWeaponById(atkPlayer?.weaponId);
-            const atkPet = getPetById(atkPlayer?.petId);
+            const atkChar = getCharacterById(atkPlayer?.characterId ?? 'lin_qingfeng');
 
             if (act.isUltimate) {
               soundEngine.playUltimate();
@@ -493,16 +492,13 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             if (isLeftAtk) setLeftAnim(act.isUltimate ? 'ult' : 'attack');
             else setRightAnim(act.isUltimate ? 'ult' : 'attack');
 
-            vfxRef.current?.triggerAttack(
-              atkSide,
-              atkSkin.palette,
-              act.isCrit,
-              act.isUltimate,
-              atkSkin.vfxTier,
-              atkWeapon?.effectType ?? 'sword_beam'
-            );
-            if (!act.isCounter && atkPet) {
-              vfxRef.current?.triggerPetAssist(atkSide, atkPet);
+            if (act.isUltimate) {
+              battleVfxRef.current?.triggerUltimate(atkSide, atkChar.ultimate.vfxType);
+            } else {
+              battleVfxRef.current?.triggerSwordAttack(atkSide, {
+                combo: atkPlayer?.combo ?? 1,
+                isCrit: act.isCrit,
+              });
             }
 
             window.setTimeout(() => {
@@ -526,11 +522,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
               );
 
               if (act.healAmount > 0) {
-                vfxRef.current?.spawnHealAura(atkSide, '#34d399');
                 pushFloatingText(atkSide, `+${act.healAmount}`, 'heal', '红莲回春');
               }
               if (act.shieldGained > 0) {
-                vfxRef.current?.spawnHealAura(atkSide, '#a78bfa');
                 pushFloatingText(atkSide, `护盾 +${act.shieldGained}`, 'shield', '玄雷护体');
               }
 
@@ -628,29 +622,6 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, initialRoomCode]);
-
-  // Init Canvas VFX when playing
-  useEffect(() => {
-    if (lobbyState !== 'playing') return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const resize = () => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      canvas.width = parent.clientWidth;
-      canvas.height = parent.clientHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-    const engine = new ArenaVfxEngine(canvas, arena.particleColor, arena.particleShape);
-    engine.start();
-    vfxRef.current = engine;
-    return () => {
-      window.removeEventListener('resize', resize);
-      engine.stop();
-      vfxRef.current = null;
-    };
-  }, [arena, lobbyState]);
 
   const handleCreateRoom = () => {
     const socket = socketRef.current;
@@ -1503,10 +1474,10 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
           </div>
         </div>
 
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 z-20 w-full h-full pointer-events-none"
-        />
+        {/* 战斗纯有机 WebGL 特效层 */}
+        <div className="absolute inset-0 z-[22] pointer-events-none">
+          <BattleVfxCanvas ref={battleVfxRef} />
+        </div>
 
         <div className="absolute inset-0 z-30 pointer-events-none">
           {floatingTexts.map((ft) => (

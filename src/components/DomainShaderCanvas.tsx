@@ -11,6 +11,10 @@ interface DomainShaderCanvasProps {
   textureUrl?: string;
   fallbackColor?: string;
   className?: string;
+  /** 'domain' = 紫霄神雷界人物/抽卡领域; 'tribulation_sky' = 渡劫高空深蓝劫云漩涡 */
+  variant?: 'domain' | 'tribulation_sky';
+  /** 0..1 live crimson-gold storm flash intensity during tribulation lightning strike */
+  strikeIntensity?: number;
 }
 
 const VERTEX_SHADER = `
@@ -30,6 +34,8 @@ uniform float u_time;
 uniform vec2 u_res;
 uniform sampler2D u_tex;
 uniform float u_hasTex;
+uniform float u_skyMode;
+uniform float u_strike;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318530;
@@ -270,100 +276,204 @@ void main() {
 `;
 
 /* ============================================================================
-   3. 雷电领域 · 紫霄神雷界 (Rolling Cumulonimbus Storm Clouds + Crawling Lightning)
+   3. 雷电领域 · 3D 螺旋雷云漩涡（支持紫霄神雷界 & 渡劫高空深蓝劫云漩涡）
    ============================================================================ */
 const THUNDER_SHADER = GLSL_COMMON + `
-// Billowy 3D-shaded rolling storm cloud layer
-vec2 cloudDeck(vec2 uv, float yCenter, float ySpread, float scale, float speed, float t) {
-  vec2 p = rot2d(sin(t * 0.18) * 0.08) * (uv - vec2(0.0, yCenter));
-  vec2 cp = vec2(p.x * scale + t * speed, p.y * scale * 1.45 - t * speed * 0.35);
-  vec2 warp = vec2(fbm(cp + t * 0.16), fbm(cp - t * 0.14 + 3.1));
-  float dens = fbm(cp + 1.35 * warp);
-  // Puffy cumulus ridge height
-  float env = smoothstep(ySpread, 0.0, abs(p.y)) * smoothstep(0.98, 0.22, abs(p.x));
-  float billow = smoothstep(0.28, 0.78, dens * 0.88 + env * 0.42) * env;
-  // Approximate top/bottom lighting normal so cloud underside glows vivid violet
-  float densUp = fbm(cp + vec2(0.0, 0.22) + 1.35 * warp);
-  float lit = clamp((dens - densUp) * 2.8 + 0.55, 0.0, 1.0);
-  return vec2(billow, lit);
+// 4-octave billowy cumulonimbus cloud density along logarithmic spiral coordinates
+float stormFbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.52;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
+    v += amp * noise(p);
+    p = rot * p * 2.02 + vec2(2.3, 7.1);
+    amp *= 0.5;
+  }
+  return v;
 }
 
-// Meandering crawling fractal lightning bolt
-float crawlBolt(vec2 p, float xCenter, float angle, float seed, float speed, float t) {
-  vec2 q = rot2d(angle) * (p - vec2(xCenter, 0.0));
-  // Smooth wandering path + crisp crawling phase
-  float phase = t * speed + seed * 10.0;
-  float pulse = 0.45 + 0.55 * pow(max(0.5 + 0.5 * sin(t * (2.6 + seed * 2.0) + seed * 19.0), 0.001), 2.2);
-  float wander = sin(q.y * 2.8 - t * 1.6 + seed * 6.28) * 0.18;
-  float jag = (noise(vec2(q.y * 6.5 - t * 2.4, floor(phase * 3.0) * 1.3 + seed * 7.0)) - 0.5) * 0.24
-            + (noise(vec2(q.y * 15.0 - t * 4.0, floor(phase * 5.0) * 2.1)) - 0.5) * 0.10
-            + (noise(vec2(q.y * 30.0, floor(phase * 7.0))) - 0.5) * 0.035;
-  float dist = abs(q.x - wander - jag);
-  // Traveling glowing head along the bolt so electricity visually crawls!
-  float crawlWave = 0.55 + 0.65 * pow(max(0.5 + 0.5 * sin(q.y * 4.5 + t * 5.5 + seed * 12.0), 0.001), 2.5);
-  float span = smoothstep(0.92, 0.58, abs(q.y));
-  float core = exp(-dist * 58.0);
-  float halo = exp(-dist * 11.0) * 0.45;
-  return (core * 1.25 + halo) * span * pulse * crawlWave;
+// Compute 3D puffy cauliflower cumulonimbus cloud layer + directional eye-lit normal shading
+vec2 spiralCloudLayer(vec2 q, float r, float ang, float twist, float scale, float spinSpeed, float t) {
+  float logR = log(max(r, 0.08));
+  float spiralAng = ang + logR * twist - t * spinSpeed;
+  vec2 sp = vec2(cos(spiralAng), sin(spiralAng)) * (r * scale + 0.38)
+          + vec2(logR * 1.45 - t * spinSpeed * 0.42, spiralAng * 0.55);
+  vec2 warp = vec2(
+    stormFbm(sp * 1.05 + vec2(t * 0.14, -t * 0.11)),
+    stormFbm(sp * 1.05 + vec2(-t * 0.12 + 4.2, t * 0.15 + 1.9))
+  );
+  float base = stormFbm(sp + warp * 1.45);
+  // Add crisp puffy cauliflower cumulus detail on top of spiral ridges
+  float billowDetail = stormFbm(sp * 2.55 + warp * 1.95);
+  float d = base * 0.68 + billowDetail * 0.36;
+
+  // Sample slightly closer to the eye to derive strong 3D illuminated inner cloud-cliff terraces!
+  float rIn = max(r - 0.055, 0.05);
+  float logRIn = log(rIn);
+  float spAngIn = ang + logRIn * twist - t * spinSpeed;
+  vec2 spIn = vec2(cos(spAngIn), sin(spAngIn)) * (rIn * scale + 0.38)
+            + vec2(logRIn * 1.45 - t * spinSpeed * 0.42, spAngIn * 0.55);
+  float dIn = stormFbm(spIn + warp * 1.45) * 0.68 + stormFbm(spIn * 2.55 + warp * 1.95) * 0.36;
+
+  float spAngSide = spiralAng + 0.11;
+  vec2 spSide = vec2(cos(spAngSide), sin(spAngSide)) * (r * scale + 0.38)
+              + vec2(logR * 1.45 - t * spinSpeed * 0.42, spAngSide * 0.55);
+  float dSide = stormFbm(spSide + warp * 1.45) * 0.68 + stormFbm(spSide * 2.55 + warp * 1.95) * 0.36;
+
+  float puff = smoothstep(0.22, 0.80, d);
+  float ridgeLit = clamp((d - dIn) * 4.2 + (d - dSide) * 1.85 + 0.46, 0.0, 1.0);
+  // Crisp bright puff crests vs deep dark cloud troughs (Figure 2 sculptural contrast)
+  ridgeLit = smoothstep(0.18, 0.88, ridgeLit) * (0.65 + 0.55 * smoothstep(0.45, 0.82, billowDetail));
+  return vec2(puff, clamp(ridgeLit, 0.0, 1.0));
+}
+
+// Branching lightning bolt shooting outward from the storm eye across the swirling cloud wall
+float vortexBolt(vec2 c, float baseAngle, float eyeR, float maxR, float seed, float t) {
+  vec2 q = rot2d(-baseAngle) * c;
+  // Only shoot along +X direction from eye rim outward
+  float x = q.x;
+  float span = smoothstep(eyeR - 0.03, eyeR + 0.07, x) * smoothstep(maxR + 0.12, maxR - 0.22, x);
+  if (span <= 0.001) return 0.0;
+
+  // Intermittent dramatic flicker + crawling pulse
+  float cyc = sin(t * (3.1 + seed * 1.7) + seed * 17.0) * 0.5 + 0.5;
+  float burst = pow(max(cyc, 0.001), 2.4);
+  float flicker = 0.38 + 0.62 * burst;
+  float snapT = floor(t * (7.5 + seed * 3.0)) * 1.7 + seed * 13.0;
+
+  // Main jagged lightning trunk
+  float meander = sin((x - eyeR) * 4.8 + seed * 6.28 - t * 1.2) * 0.12
+                + (noise(vec2(x * 7.5, snapT)) - 0.5) * 0.22
+                + (noise(vec2(x * 18.0, snapT * 1.6)) - 0.5) * 0.085
+                + (noise(vec2(x * 36.0, snapT * 2.3)) - 0.5) * 0.028;
+  float distMain = abs(q.y - meander);
+  float coreMain = exp(-distMain * 64.0) * 1.35 + exp(-distMain * 14.0) * 0.42;
+
+  // Secondary forked branch splitting off midway
+  float branchStart = eyeR + (maxR - eyeR) * (0.34 + 0.18 * fract(seed * 3.7));
+  float bx = x - branchStart;
+  float branchSpan = smoothstep(0.0, 0.05, bx) * smoothstep(0.46, 0.06, bx);
+  float branchDir = (fract(seed * 5.3) > 0.5 ? 1.0 : -1.0);
+  float bPath = meander + branchDir * bx * 0.62
+              + (noise(vec2(bx * 14.0 + 3.1, snapT * 1.3)) - 0.5) * 0.11;
+  float distB = abs(q.y - bPath);
+  float coreB = (exp(-distB * 74.0) * 0.9 + exp(-distB * 18.0) * 0.25) * branchSpan;
+
+  // Subtle third fine twig
+  float twigStart = eyeR + (maxR - eyeR) * (0.56 + 0.14 * fract(seed * 7.1));
+  float tx = x - twigStart;
+  float twigSpan = smoothstep(0.0, 0.04, tx) * smoothstep(0.30, 0.05, tx);
+  float tPath = meander - branchDir * tx * 0.54
+              + (noise(vec2(tx * 20.0 + 9.2, snapT * 1.9)) - 0.5) * 0.08;
+  float distT = abs(q.y - tPath);
+  float coreT = (exp(-distT * 86.0) * 0.65 + exp(-distT * 22.0) * 0.18) * twigSpan;
+
+  return (coreMain + coreB + coreT) * span * flicker;
 }
 
 void main() {
   vec2 p = getCenteredCoord();
-  vec2 c = p - vec2(0.0, 0.02);
-  float r = length(c);
   float t = u_time;
+  float isSky = step(0.5, u_skyMode);
+  float strike = clamp(u_strike, 0.0, 1.0);
 
-  float edgeFade = smoothstep(1.02, 0.30, r);
+  // In tribulation_sky mode: frame the looming spiral vortex slightly high with dramatic overhead tunnel perspective
+  vec2 center = isSky > 0.5 ? vec2(0.0, 0.16) : vec2(0.0, 0.02);
+  vec2 c = p - center;
+  vec2 cv = isSky > 0.5 ? vec2(c.x * 0.88, c.y * 1.18) : c;
+  float r = length(cv);
+  float ang = atan(cv.y, cv.x);
+
+  // Outer mask: full-bleed sky canopy for tribulation_sky (soft fade only near bottom floor), feathered circle for domain
+  float domainFade = smoothstep(1.06, 0.34, r);
+  float skyFade = smoothstep(-1.05, -0.18, p.y);
+  float edgeFade = mix(domainFade, skyFade, isSky);
   if (edgeFade <= 0.001) { gl_FragColor = vec4(0.0); return; }
 
-  // 1. Rotating swirling storm backdrop & vertical purple-silver thunder rain curtains
-  vec2 swirlP = rot2d(t * 0.14) * c * 2.2;
-  float vortexCloud = fbm(swirlP + vec2(fbm(swirlP + t * 0.22), fbm(swirlP - t * 0.18)));
-  float rainStreak = pow(max(noise(vec2(c.x * 26.0 + sin(t * 0.8) * 0.6, c.y * 2.2 + t * 2.8)), 0.001), 3.4);
-  float rainMask = smoothstep(0.94, 0.15, r) * (0.28 + 0.35 * vortexCloud);
+  float eyeR = isSky > 0.5 ? 0.25 : 0.22;
 
-  // 2. Three stacked rolling & swirling dark-purple cumulonimbus thundercloud decks
-  vec2 topCloud = cloudDeck(c, 0.56, 0.44, 2.5, 0.28, t);
-  vec2 midCloud = cloudDeck(c, 0.04, 0.48, 2.1, -0.24, t);
-  vec2 botCloud = cloudDeck(c, -0.46, 0.44, 2.6, 0.32, t);
-  float cloudAlpha = clamp(topCloud.x * 0.9 + midCloud.x * 0.8 + botCloud.x * 0.95, 0.0, 0.95);
+  // 1. Two deep counter-depth swirling cumulonimbus cloud decks forming a 3D funnel around the eye
+  vec2 outerDeck = spiralCloudLayer(cv, r, ang, 2.55, 2.25, 0.24, t);
+  vec2 innerDeck = spiralCloudLayer(cv, r, ang + 0.45, 3.15, 3.35, 0.38, t * 1.15 + 3.7);
 
-  // Internal cloud lightning flash illumination
-  float flash1 = pow(max(0.5 + 0.5 * sin(t * 3.4 + vortexCloud * 4.0), 0.001), 5.0);
-  float flash2 = pow(max(0.5 + 0.5 * sin(t * 5.1 + c.x * 3.0 + 1.7), 0.001), 7.0);
-  float underLit = clamp(0.32 + flash1 * 0.65 + flash2 * 0.55, 0.0, 1.3);
+  // Funnel wall density: hollow calm eye in center, dense billowing cloud cliffs surrounding it
+  float wallStart = smoothstep(eyeR - 0.02, eyeR + 0.14, r);
+  float wallRim = exp(-pow((r - (eyeR + 0.055)) / 0.12, 2.0));
+  float midRing = smoothstep(eyeR + 0.02, eyeR + 0.35, r) * smoothstep(1.75, 0.48, r);
+  float cloudDens = clamp((outerDeck.x * 0.72 + innerDeck.x * 0.62) * wallStart + wallRim * 0.42, 0.0, 1.0);
+  float cloudLit = clamp(innerDeck.y * 0.58 + outerDeck.y * 0.42, 0.0, 1.0);
 
-  // 3. Crawling branching purple-white lightning arcs weaving through clouds
-  float bolts = 0.0;
-  bolts += crawlBolt(c, 0.0, 0.05, 0.12, 1.2, t) * 1.15;
-  bolts += crawlBolt(c, -0.32, 0.34, 0.41, 1.4, t) * 0.92;
-  bolts += crawlBolt(c, 0.32, -0.32, 0.73, 1.3, t) * 0.92;
-  // Horizontal crawling cloud-to-cloud arc
-  bolts += crawlBolt(rot2d(1.42) * c, 0.12, 0.1, 0.57, 1.6, t) * 0.75;
-  bolts += crawlBolt(rot2d(-1.38) * c, -0.36, -0.08, 0.89, 1.5, t) * 0.72;
+  // Subtle deep eye sky gradient (matching Figure 2's iconic serene royal-navy vortex center!)
+  float eyeMask = 1.0 - smoothstep(eyeR - 0.03, eyeR + 0.06, r);
+  float eyeGlow = exp(-pow(r / max(eyeR, 0.01), 2.0) * 1.4);
 
-  // Colors matching reference: deep indigo-violet storm shadow -> glowing amethyst underlight -> electric blue-white core
-  vec3 colDarkCloud = vec3(0.08, 0.05, 0.18);
-  vec3 colMidCloud  = vec3(0.24, 0.13, 0.44);
-  vec3 colViolet    = vec3(0.68, 0.24, 1.00);
-  vec3 colIceBlue   = vec3(0.56, 0.82, 1.00);
-  vec3 colWhite     = vec3(0.96, 0.98, 1.00);
+  // 2. Branching electric arcs cracking across the swirling cloud cliffs from the eye rim
+  float slowRot = t * 0.09;
+  float b1 = vortexBolt(cv, -0.24 + sin(slowRot) * 0.18, eyeR, isSky > 0.5 ? 1.38 : 0.96, 0.17, t);
+  float b2 = vortexBolt(cv, 2.86 - sin(slowRot * 0.85) * 0.18, eyeR, isSky > 0.5 ? 1.32 : 0.94, 0.53, t);
+  float b3 = vortexBolt(cv, 1.12 + cos(slowRot * 1.2) * 0.25, eyeR, isSky > 0.5 ? 1.12 : 0.88, 0.81, t) * 0.72;
+  float b4 = vortexBolt(cv, -1.92 + sin(slowRot * 1.1) * 0.22, eyeR, isSky > 0.5 ? 1.15 : 0.88, 0.39, t) * 0.68;
+  float bolts = b1 + b2 + b3 + b4;
 
-  // Compose volumetric clouds first
-  vec3 cloudCol = mix(colDarkCloud, colMidCloud, clamp(topCloud.y * 0.4 + midCloud.y * 0.3 + botCloud.y * 0.5, 0.0, 1.0));
-  // Bright violet-magenta lightning glow illuminating cloud bellies
-  float bellyGlow = exp(-length(vec2(c.x * 0.95, c.y * 1.05)) * 2.1) * underLit;
-  cloudCol += colViolet * (bellyGlow * 0.78 + (botCloud.x * (1.0 - botCloud.y) + topCloud.x * (1.0 - topCloud.y)) * underLit * 0.45);
+  // Internal cloud-belly lightning flicker illuminating nearby cloud cliffs
+  float cloudFlash = pow(max(0.5 + 0.5 * sin(t * 3.8 + innerDeck.x * 5.0), 0.001), 4.5) * 0.55
+                   + clamp(bolts, 0.0, 1.0) * 0.65;
 
-  vec3 color = cloudCol * cloudAlpha;
-  // Add vertical shimmering storm rain curtains
-  color += mix(colViolet, colIceBlue, 0.58) * rainStreak * rainMask * 0.95;
-  // Add blazing crawling lightning bolts
-  color += colViolet * clamp(bolts, 0.0, 1.6) * 0.95;
-  color += mix(colIceBlue, colWhite, 0.72) * pow(clamp(bolts, 0.0, 1.8), 1.65) * 1.15;
+  // 3. Dual Palettes:
+  //    - domain ('紫霄神雷界'): deep amethyst-indigo shadow -> violet cloud wall -> electric ice-blue/white
+  //    - tribulation_sky (Figure 2): abyssal storm navy -> steel-blue billowy cumulus -> bright ice-white eye rim
+  vec3 domDeep   = vec3(0.05, 0.03, 0.15);
+  vec3 domMid    = vec3(0.22, 0.13, 0.48);
+  vec3 domBright = vec3(0.62, 0.42, 0.98);
+  vec3 domEye    = vec3(0.11, 0.10, 0.34);
+
+  vec3 skyDeep   = vec3(0.02, 0.05, 0.13);
+  vec3 skyMid    = vec3(0.10, 0.24, 0.46);
+  vec3 skyBright = vec3(0.56, 0.78, 0.98);
+  vec3 skyEye    = vec3(0.08, 0.19, 0.46);
+
+  vec3 colDeep   = mix(domDeep, skyDeep, isSky);
+  vec3 colMid    = mix(domMid, skyMid, isSky);
+  vec3 colBright = mix(domBright, skyBright, isSky);
+  vec3 colEye    = mix(domEye, skyEye, isSky);
+  vec3 colArc    = mix(vec3(0.68, 0.52, 1.0), vec3(0.45, 0.80, 1.0), isSky);
+  vec3 colWhite  = vec3(0.95, 0.98, 1.00);
+
+  // When a tribulation crimson lightning strike hits (u_strike > 0), dramatically backlight the entire storm crimson-gold!
+  vec3 strikeDeep   = vec3(0.16, 0.03, 0.06);
+  vec3 strikeMid    = vec3(0.58, 0.15, 0.10);
+  vec3 strikeBright = vec3(1.00, 0.62, 0.28);
+  colDeep   = mix(colDeep, strikeDeep, strike * 0.85);
+  colMid    = mix(colMid, strikeMid, strike * 0.90);
+  colBright = mix(colBright, strikeBright, strike * 0.92);
+  colEye    = mix(colEye, vec3(0.42, 0.10, 0.10), strike * 0.82);
+  colArc    = mix(colArc, vec3(1.0, 0.55, 0.25), strike * 0.9);
+
+  // Depth shading: bright lit terrace walls near the eye, brooding darker storm walls farther out
+  float depthShade = mix(1.05, 0.38, smoothstep(eyeR + 0.06, 1.35, r));
+  vec3 cloudCol = mix(colDeep, colMid, clamp(cloudLit * 0.95 * depthShade, 0.0, 1.0));
+  // Bright cold/violet rim illumination along the inner circular cliff wall of the storm eye
+  float innerCliffLit = wallRim * (0.45 + 0.75 * cloudLit);
+  cloudCol = mix(cloudCol, colBright, clamp(innerCliffLit * 0.78 + cloudLit * midRing * 0.34, 0.0, 0.92));
+  // Add dramatic cloud-flash bounce light
+  cloudCol += colBright * (cloudFlash * (0.32 * wallRim + 0.24 * cloudLit * wallStart));
+
+  // Compose deep storm eye + volumetric spiral cloud tunnel
+  vec3 eyeCol = colEye * (0.72 + 0.36 * eyeGlow) + colBright * (wallRim * 0.22);
+  vec3 color = mix(eyeCol, cloudCol, clamp(cloudDens * 1.12, 0.0, 1.0));
+
+  // Layer blazing branching lightning arcs over the cloud cliffs
+  color += colArc * clamp(bolts, 0.0, 1.5) * 0.85;
+  color += mix(colArc, colWhite, 0.78) * pow(clamp(bolts, 0.0, 1.7), 1.55) * 1.15;
+
+  // Extra scorching crimson flash pulse on strike
+  color += vec3(1.0, 0.48, 0.20) * strike * (0.28 * wallRim + 0.18 * cloudLit);
 
   float luma = max(max(color.r, color.g), color.b);
-  float alpha = clamp(max(cloudAlpha * 0.86, luma * 1.12), 0.0, 0.96) * edgeFade;
+  float baseAlpha = isSky > 0.5
+    ? clamp(0.84 + cloudDens * 0.16 + eyeMask * 0.12, 0.0, 0.98)
+    : clamp(max(cloudDens * 0.90 + eyeMask * 0.72, luma * 1.08), 0.0, 0.96);
+  float alpha = baseAlpha * edgeFade;
   gl_FragColor = vec4(color, alpha);
 }
 `;
@@ -602,8 +712,6 @@ void main() {
   float gr = length(gp);
   float gang = atan(gp.y, gp.x);
 
-  // Differential rotation: inner core spins faster, outer arms glide majestically
-  float spin = t * 0.42 + 0.35 / (gr + 0.32);
   float logR = log(max(gr, 0.015));
 
   // Tight luminous 2-arm + secondary logarithmic spiral arms
@@ -795,9 +903,15 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = React.memo(
   textureUrl,
   fallbackColor = '#38bdf8',
   className = '',
+  variant = 'domain',
+  strikeIntensity = 0,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [fallback, setFallback] = useState(false);
+  const skyModeRef = useRef(variant === 'tribulation_sky' ? 1.0 : 0.0);
+  const strikeRef = useRef(strikeIntensity);
+  skyModeRef.current = variant === 'tribulation_sky' ? 1.0 : 0.0;
+  strikeRef.current = strikeIntensity;
 
   useEffect(() => {
     setFallback(false);
@@ -884,6 +998,8 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = React.memo(
     const resLoc = gl.getUniformLocation(program, 'u_res');
     const texLoc = gl.getUniformLocation(program, 'u_tex');
     const hasTexLoc = gl.getUniformLocation(program, 'u_hasTex');
+    const skyModeLoc = gl.getUniformLocation(program, 'u_skyMode');
+    const strikeLoc = gl.getUniformLocation(program, 'u_strike');
 
     gl.useProgram(program);
     gl.enableVertexAttribArray(posLoc);
@@ -906,6 +1022,8 @@ export const DomainShaderCanvas: React.FC<DomainShaderCanvasProps> = React.memo(
       gl.uniform1f(timeLoc, tSec);
       gl.uniform2f(resLoc, canvas.width, canvas.height);
       if (hasTexLoc) gl.uniform1f(hasTexLoc, texReady);
+      if (skyModeLoc) gl.uniform1f(skyModeLoc, skyModeRef.current);
+      if (strikeLoc) gl.uniform1f(strikeLoc, strikeRef.current);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       hasDrawnOnce = true;
     };
@@ -1172,8 +1290,12 @@ function renderDomainThumbnailDataUrl(kind: DomainVfxKind, textureUrl?: string):
     const resLoc = gl.getUniformLocation(program, 'u_res');
     const texLoc = gl.getUniformLocation(program, 'u_tex');
     const hasTexLoc = gl.getUniformLocation(program, 'u_hasTex');
+    const skyModeLoc = gl.getUniformLocation(program, 'u_skyMode');
+    const strikeLoc = gl.getUniformLocation(program, 'u_strike');
     if (texLoc) gl.uniform1i(texLoc, 0);
     if (hasTexLoc) gl.uniform1f(hasTexLoc, loadedImg ? 1.0 : 0.0);
+    if (skyModeLoc) gl.uniform1f(skyModeLoc, 0.0);
+    if (strikeLoc) gl.uniform1f(strikeLoc, 0.0);
     gl.uniform1f(timeLoc, THUMB_PREVIEW_TIME[kind] ?? 2.0);
     gl.uniform2f(resLoc, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);

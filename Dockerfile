@@ -21,7 +21,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY public/vocab ./public/vocab
-COPY server/index.mjs ./server/index.mjs
+COPY server/*.mjs ./server/
 
 RUN mkdir -p /app/server/data
 

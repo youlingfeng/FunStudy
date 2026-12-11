@@ -14,7 +14,13 @@ export type QuestionMode =
 
 export type QuestionPreference = 'choice_only' | 'execute_spell' | 'pure_spell';
 
-export type BattleMode = 'ai' | 'local_pvp' | 'tribulation' | 'demon_trial' | 'online_pvp';
+export type BattleMode =
+  | 'ai'
+  | 'local_pvp'
+  | 'tribulation'
+  | 'demon_trial'
+  | 'online_pvp'
+  | 'sect_task';
 
 export type ArenaId = 'qingyun' | 'bamboo' | 'thunder' | 'xinmo';
 
@@ -305,9 +311,20 @@ export interface BreakthroughInfo {
   unlockNote?: string;
 }
 
+export interface MathCampaignCheckpoint {
+  stage: number;
+  resumeIndex: number;
+  totalQuestions: number;
+  wrongCount: number;
+  wrongQuestionsSoFar?: BattleQuestion[];
+  retryMathQuestions?: BattleQuestion[];
+  isManualExit?: boolean;
+}
+
 export interface MathCampaignProgress {
   unlockedStage: number;
   clearedStages: number[];
+  checkpoint?: MathCampaignCheckpoint | null;
 }
 
 export interface EnglishCampaignCheckpoint {
@@ -317,6 +334,12 @@ export interface EnglishCampaignCheckpoint {
   totalWords: number;
   /** Non-empty when player finished the unit with 1~3 mistakes and must clear these remaining wrong words to pass */
   retryWrongWords?: VocabWord[];
+  /** True when checkpoint was saved by exiting mid-campaign rather than failing on 4 mistakes */
+  isManualExit?: boolean;
+  /** Mistakes accumulated prior to exiting so 4-mistake rule remains fair on resume */
+  wrongCount?: number;
+  /** Wrong words accumulated prior to exiting so they are still checked on unit finish */
+  wrongWordsSoFar?: VocabWord[];
 }
 
 export interface EnglishCampaignBookProgress {
@@ -392,6 +415,22 @@ export interface MatchSummary {
     p1: PvpFighterResultStats;
     p2: PvpFighterResultStats;
   };
+  /** 宗门答题挑战任务结算信息 */
+  sectTaskInfo?: {
+    taskId: string;
+    sectName: string;
+    title: string;
+    levelSummary: string;
+    passed: boolean;
+    accuracy: number;
+    passAccuracy: number;
+    stonesAwarded: number;
+    ticketsAwarded: number;
+    rewardClaimedNow: boolean;
+    alreadyClaimedBefore?: boolean;
+    dailyLimitReached?: boolean;
+    dailyLimit?: number;
+  };
 }
 
 export type FighterAnimState = 'idle' | 'attack' | 'ult' | 'hit' | 'defeat';
@@ -417,6 +456,320 @@ export interface AuthUser {
   invitedBy: string | null;
 }
 
+export interface AppPublicConfig {
+  guestTrialMinutes: number;
+}
+
+export interface SectRewardLimits {
+  sectMaxRewardStones: number;
+  sectMaxRewardTickets: number;
+  sectDailyRewardLimit: number;
+}
+
+export interface AdminAppSettings extends AppPublicConfig, SectRewardLimits {}
+
+export type SectBadgeId = 'qingyun' | 'phoenix' | 'dragon' | 'lotus' | 'thunder' | 'star';
+export type SectTaskQuestionPref = 'follow_player' | QuestionPreference;
+export type SectTaskTargetMode = 'dept_adaptive' | 'uniform';
+
+export interface SectDepartment {
+  id: string;
+  sectId: string;
+  name: string;
+  levelLabel: string;
+  subjectId: SubjectId;
+  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unitStart: number;
+  unitEnd: number;
+  mathGradeId: MathGradeId;
+  joinCode: string;
+  sortOrder: number;
+  createdAt: number;
+}
+
+export interface SectMemberSummary {
+  userId: string;
+  username: string;
+  playerName: string;
+  role: 'master' | 'member';
+  accountStatus: UserAccountStatus;
+  departmentId: string | null;
+  departmentName: string | null;
+  realmIndex: number;
+  spiritStones: number;
+  gachaTickets: number;
+  todayPassedCount: number;
+  joinedAt: number;
+  updatedAt: number;
+}
+
+export interface SectTaskSubmission {
+  correctCount: number;
+  wrongCount: number;
+  totalCount: number;
+  accuracy: number;
+  passed: boolean;
+  rewardClaimed: boolean;
+  stonesAwarded: number;
+  ticketsAwarded: number;
+  completedAt: number;
+  levelSummary: string;
+}
+
+export interface SectTaskRecord {
+  id: string;
+  sectId: string;
+  templateId: string | null;
+  title: string;
+  targetMode: SectTaskTargetMode;
+  targetDeptIds: string[];
+  subjectId: SubjectId;
+  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unitStart: number;
+  unitEnd: number;
+  mathGradeId: MathGradeId;
+  questionCount: number;
+  questionPref: SectTaskQuestionPref;
+  passAccuracy: number;
+  rewardStones: number;
+  rewardTickets: number;
+  dueAt: number;
+  status: 'active' | 'closed';
+  createdBy: string;
+  createdAt: number;
+  mySubmission: SectTaskSubmission | null;
+  stats: { submittedCount: number; passedCount: number };
+}
+
+export interface SectTaskTemplate {
+  id: string;
+  sectId: string;
+  title: string;
+  targetMode: SectTaskTargetMode;
+  targetDeptIds: string[];
+  subjectId: SubjectId;
+  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unitStart: number;
+  unitEnd: number;
+  mathGradeId: MathGradeId;
+  questionCount: number;
+  questionPref: SectTaskQuestionPref;
+  passAccuracy: number;
+  rewardStones: number;
+  rewardTickets: number;
+  scheduleDays: number[];
+  scheduleTime: string;
+  dueHours: number;
+  enabled: boolean;
+  lastTriggeredDate: string | null;
+  createdAt: number;
+}
+
+export interface SectDetail {
+  id: string;
+  name: string;
+  motto: string;
+  badge: SectBadgeId;
+  masterUserId: string;
+  masterName: string;
+  joinCode: string;
+  maxMembers: number;
+  memberCount: number;
+  status: 'active' | 'frozen';
+  createdAt: number;
+}
+
+export interface MySectPayload {
+  sect: SectDetail | null;
+  myRole?: 'master' | 'member';
+  myDepartment?: SectDepartment | null;
+  myDailyRewardsClaimed?: number;
+  departments?: SectDepartment[];
+  members?: SectMemberSummary[];
+  tasks?: SectTaskRecord[];
+  templates?: SectTaskTemplate[];
+  limits: SectRewardLimits;
+  vocabMaxUnits: Record<Exclude<VocabBookId, 'wrong_words'>, number>;
+}
+
+export interface SectTaskStartPayload {
+  taskId: string;
+  sectId: string;
+  sectName: string;
+  title: string;
+  subjectId: SubjectId;
+  bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unitStart: number;
+  unitEnd: number;
+  mathGradeId: MathGradeId;
+  questionCount: number;
+  questionPref: SectTaskQuestionPref;
+  passAccuracy: number;
+  rewardStones: number;
+  rewardTickets: number;
+  levelSummary: string;
+  words: VocabWord[];
+}
+
+export interface SectTaskSubmitResult {
+  ok: boolean;
+  passed: boolean;
+  accuracy: number;
+  passAccuracy: number;
+  rewardClaimedNow: boolean;
+  alreadyClaimedBefore: boolean;
+  dailyLimitReached: boolean;
+  dailyLimit: number;
+  stonesAwarded: number;
+  ticketsAwarded: number;
+  updatedProfile: Record<string, unknown> | null;
+}
+
+export interface SectTaskReportRow {
+  userId: string;
+  username: string;
+  playerName: string;
+  departmentName: string;
+  submitted: boolean;
+  passed: boolean;
+  accuracy: number | null;
+  correctCount: number;
+  totalCount: number;
+  levelSummary: string;
+  completedAt: number | null;
+}
+
+export interface AdminSectCreateCode {
+  code: string;
+  createdBy: string;
+  note: string;
+  maxUses: number;
+  usedCount: number;
+  maxMembers: number;
+  expiresAt: number | null;
+  status: 'active' | 'revoked';
+  createdAt: number;
+}
+
+export interface AdminSectSummary {
+  id: string;
+  name: string;
+  motto: string;
+  badge: SectBadgeId;
+  masterUserId: string;
+  masterUsername: string;
+  masterName: string;
+  joinCode: string;
+  maxMembers: number;
+  memberCount: number;
+  deptCount: number;
+  taskCount: number;
+  status: 'active' | 'frozen';
+  createdViaCode: string | null;
+  createdAt: number;
+}
+
+export interface AdminSectDetailMember {
+  userId: string;
+  username: string;
+  playerName: string;
+  role: 'master' | 'member';
+  departmentId: string | null;
+  departmentName: string;
+  realmIndex: number;
+  joinedAt: number;
+}
+
+export type GachaItemType = 'skin' | 'weapon' | 'artifact' | 'pet' | 'domain' | 'stones';
+
+export interface GachaSettings {
+  gachaSingleCost: number;
+  gachaTenCost: number;
+  gachaPity10: number;
+  gachaPity50: number;
+  weightMythic: number;
+  weightImmortal: number;
+  weightHeaven: number;
+  weightEarth: number;
+  weightMystic: number;
+  weightMortal: number;
+}
+
+export interface GachaCatalogItem {
+  id: string;
+  itemType: GachaItemType;
+  characterId?: string;
+  name: string;
+  subLabel: string;
+  rarity: ItemRarity;
+  imageUrl?: string;
+  stonesAmount?: number;
+  refundStones: number;
+}
+
+export interface GachaDrawItemResult {
+  drawId: string;
+  rarity: ItemRarity;
+  itemType: GachaItemType;
+  itemId: string;
+  characterId: string | null;
+  name: string;
+  subLabel: string;
+  imageUrl: string;
+  isDuplicate: boolean;
+  refundStones: number;
+  stonesGranted: number;
+  triggeredGrandPity: boolean;
+}
+
+export interface GachaLogEntry {
+  id: string;
+  username?: string;
+  costType: 'ticket' | 'stones';
+  rarity: ItemRarity;
+  itemType: GachaItemType;
+  itemId: string;
+  itemName: string;
+  isDuplicate: boolean;
+  refundStones: number;
+  createdAt: number;
+}
+
+export interface GachaInfoResponse {
+  settings: GachaSettings;
+  probabilities: Record<ItemRarity, number>;
+  catalog: GachaCatalogItem[];
+  pity10: number;
+  pity50: number;
+  totalDraws: number;
+  gachaTickets: number;
+  spiritStones: number;
+  recentLogs: GachaLogEntry[];
+}
+
+export interface GachaDrawResponse {
+  ok: boolean;
+  count: 1 | 10;
+  costMode: 'ticket' | 'stones';
+  highestRarity: ItemRarity;
+  results: GachaDrawItemResult[];
+  pity10: number;
+  pity50: number;
+  totalDraws: number;
+  updatedProfile: Record<string, unknown>;
+}
+
+export interface AdminGachaOverview {
+  settings: GachaSettings;
+  probabilities: Record<ItemRarity, number>;
+  stats: {
+    totalDraws: number;
+    mythicDraws: number;
+    immortalDraws: number;
+  };
+  recentLogs: GachaLogEntry[];
+}
+
 export interface AdminUsersSummary {
   totalUsers: number;
   activeUsers: number;
@@ -440,6 +793,7 @@ export interface AdminUserRecord {
   playerName: string;
   realmIndex: number;
   spiritStones: number;
+  gachaTickets?: number;
   totalWins: number;
   totalMatches: number;
   bestCombo: number;
@@ -459,6 +813,7 @@ export interface AdminUpdateUserPayload {
   playerName?: string;
   spiritStones?: number;
   spiritStonesDelta?: number;
+  gachaTickets?: number;
   realmIndex?: number;
   pendingTribulations?: number;
   clearTribulationCooldown?: boolean;

@@ -4,8 +4,6 @@ export const DEMON_TRIAL_ART = '/assets/demon/xinmo_shadow_16x9.webp';
 
 interface DemonTrialIntroProps {
   onDone: () => void;
-  /** 预览用：不自动结束 */
-  auto?: boolean;
 }
 
 const HOLD_MS = 2400;
@@ -16,7 +14,7 @@ const OUT_MS = 500;
  * 全屏铺满（不是卡片），纯画面 + 标题先立住，随后整层淡出交还战斗。
  * 期间战斗不开始计时：BattleArena 用 introDone 把首回合推迟到本层结束。
  */
-export const DemonTrialIntro: React.FC<DemonTrialIntroProps> = ({ onDone, auto = true }) => {
+export const DemonTrialIntro: React.FC<DemonTrialIntroProps> = ({ onDone }) => {
   const [leaving, setLeaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const doneRef = useRef(false);
@@ -37,11 +35,10 @@ export const DemonTrialIntro: React.FC<DemonTrialIntroProps> = ({ onDone, auto =
   };
 
   useEffect(() => {
-    if (!auto) return;
     const t = window.setTimeout(finish, HOLD_MS);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto]);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
