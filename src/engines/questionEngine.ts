@@ -16,12 +16,28 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+export function isSpellableEnglishWord(word: string): boolean {
+  return /^[a-zA-Z-]{3,12}$/.test(word.trim());
+}
+
 function pickDistractors(target: VocabWord, pool: VocabWord[], count = 3): VocabWord[] {
-  const samePos = pool.filter(
-    (w) => w.id !== target.id && w.pos === target.pos && w.meaning !== target.meaning
+  const targetIsPhrase = target.word.includes(' ');
+  const sameShapeSamePos = pool.filter(
+    (w) =>
+      w.id !== target.id &&
+      w.word.includes(' ') === targetIsPhrase &&
+      w.pos === target.pos &&
+      w.meaning !== target.meaning
+  );
+  const sameShape = pool.filter(
+    (w) =>
+      w.id !== target.id &&
+      w.word.includes(' ') === targetIsPhrase &&
+      w.pos !== target.pos &&
+      w.meaning !== target.meaning
   );
   const others = pool.filter(
-    (w) => w.id !== target.id && w.pos !== target.pos && w.meaning !== target.meaning
+    (w) => w.id !== target.id && w.word.includes(' ') !== targetIsPhrase && w.meaning !== target.meaning
   );
   const fallback = ALL_VOCAB_WORDS.filter(
     (w) => w.id !== target.id && w.meaning !== target.meaning
@@ -42,7 +58,8 @@ function pickDistractors(target: VocabWord, pool: VocabWord[], count = 3): Vocab
     }
   };
 
-  tryAdd(samePos);
+  tryAdd(sameShapeSamePos);
+  tryAdd(sameShape);
   tryAdd(others);
   tryAdd(fallback);
 
@@ -93,8 +110,8 @@ export function buildEnglishQuestionForWord(
     else mode = 'listen_to_zh';
   }
 
-  // Only trigger spelling execution if the target word is a clean 3..12 letter word
-  if (mode === 'spell_execute' && !/^[a-zA-Z-]{3,12}$/.test(target.word)) {
+  // Only trigger spelling execution if the target word is a clean single word (phrases auto-route to 4-choice)
+  if (mode === 'spell_execute' && !isSpellableEnglishWord(target.word)) {
     mode = 'en_to_zh';
   }
 
@@ -183,9 +200,9 @@ export function createEnglishQuestionProvider(
         candidates = [...sourcePool];
       }
 
-      // For spelling execution, prefer clean 3..11 letter words
+      // For spelling execution, prefer clean spellable single words (skip phrases)
       if (preferredMode === 'spell_execute') {
-        const spellFriendly = candidates.filter((w) => /^[a-zA-Z]{3,11}$/.test(w.word));
+        const spellFriendly = candidates.filter((w) => isSpellableEnglishWord(w.word));
         if (spellFriendly.length > 0) {
           candidates = spellFriendly;
         }

@@ -1,63 +1,74 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   BookOpen,
   Building2,
-  Calculator,
-  Clock,
+  Cat,
   Cloud,
   Coins,
-  Crown,
-  Flame,
-  Globe,
-  Keyboard,
-  Lock,
+  Gem,
+  Orbit,
   Pencil,
   Shield,
   Shirt,
-  Skull,
   Sparkles,
-  Swords,
   Trophy,
-  Users,
   Volume2,
   VolumeX,
+  Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
 import { getCharacterById } from '../data/characters';
 import { getDomainById } from '../data/domains';
 import { getPetById } from '../data/pets';
-import {
-  ARENAS,
-  getRealmByIndex,
-  MAJOR_REALMS,
-  REALM_STAGES,
-} from '../data/realms';
 import { getSkinById, RARITY_STYLE_MAP } from '../data/skins';
-import { VOCAB_BOOKS } from '../data/vocab';
+import {
+  getEnglishClearedCount,
+  getEnglishTotalStages,
+  getEnglishUnlockedGlobalStage,
+  getMathClearedCount,
+  getMathUnlockedGlobalStage,
+  globalMathToGradeStage,
+  globalStageToBookUnit,
+  MATH_TOTAL_STAGES,
+} from '../data/stageProgress';
+import { RETREAT_BOOKS } from '../data/vocab';
 import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
-import { MATH_GRADES } from '../engines/mathQuestionEngine';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { loadVocabManifest } from '../engines/vocabLoader';
+import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
 import { useGameStore } from '../store/useGameStore';
-import type { BattleMode, MySectPayload, PvpQuestionCount, QuestionPreference, VocabManifest } from '../types/game';
+import type { BattleMode, MySectPayload, VocabManifest } from '../types/game';
+import { isAppPaused, subscribeAppPause } from '../utils/renderActivity';
+import { CelestialPalaceBackdrop } from './CelestialPalaceBackdrop';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { HeroCardVfxOverlay } from './HeroCardVfxOverlay';
-import { RealmConduitBar } from './RealmConduitBar';
-import { useHeroCardShowcase } from '../hooks/useHeroCardShowcase';
-import { isAppPaused, subscribeAppPause } from '../utils/renderActivity';
+import {
+  InlineWardrobePanel,
+  type InlineWardrobeTab,
+  type WardrobeLivePreview,
+} from './InlineWardrobePanel';
+import { LobbyScenicPortalGrid } from './LobbyScenicPortalGrid';
+import { SpiritGourdVineNav } from './SpiritGourdVineNav';
+import { ZhulongSubjectSwitcher } from './ZhulongSubjectSwitcher';
+
+/** Background Celestial Palace highest golden-halo roof crest coordinates (screen UV [0..1, 0..1]) */
+const PALACE_GATE_ROOF_UV: [number, number] = [0.74, 0.19];
+const PALACE_GATE_ROOF_ORIGIN = { xRatio: 0.74, yRatio: 0.19 };
 
 interface HomeLobbyProps {
   onStartBattle: (mode: BattleMode) => void;
+  onOpenLocalPvpSetup: () => void;
   onOpenOnlinePk: () => void;
-  onOpenWardrobe: () => void;
+  onOpenWardrobe?: () => void;
   onOpenWrongWords: () => void;
   onOpenCodex: () => void;
   onOpenAuth: () => void;
   onOpenLeaderboard: () => void;
   onOpenSect: () => void;
+  onOpenRetreat: () => void;
   onOpenGacha: () => void;
   onOpenAdmin: () => void;
 }
@@ -117,195 +128,61 @@ const GuestTrialAuthButton: React.FC<GuestTrialAuthButtonProps> = React.memo(
     return (
       <button
         onClick={onClick}
-        className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
+        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition cursor-pointer shrink-0 ${
           authUsername
-            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
+            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-300/45 text-emerald-100'
             : locked
-              ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-200'
-              : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/45 text-cyan-200'
+              ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-300/65 text-amber-100'
+              : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-300/45 text-cyan-100'
         }`}
       >
-        <Cloud className="w-4 h-4" />
+        <Cloud className="w-3 h-3" />
         {authUsername
-          ? `${authUsername} · 邀请码`
+          ? '邀请码'
           : locked
-            ? '🔒 试玩结束 · 注册继续'
+            ? '🔒 试玩结束 · 注册'
             : guestTrialStartedAt
-              ? `登录 / 注册（试玩剩 ${formatCooldown(remMs)}）`
-              : `登录 / 注册（试玩 ${guestTrialMinutes} 分钟）`}
+              ? `登录/注册（剩 ${formatCooldown(remMs)}）`
+              : `登录/注册（试玩 ${guestTrialMinutes} 分）`}
       </button>
-    );
-  }
-);
-
-interface TribulationBreakthroughBarProps {
-  isMaxRealm: boolean;
-  realm: ReturnType<typeof getRealmByIndex>;
-  nextRealm: ReturnType<typeof getRealmByIndex>;
-  canAttempt: boolean;
-  tribulationFailCount: number;
-  tribulationCooldownUntil: number | null;
-  pendingWrongCount: number;
-  onStartTribulation: () => void;
-}
-
-const TribulationBreakthroughBar: React.FC<TribulationBreakthroughBarProps> = React.memo(
-  ({
-    isMaxRealm,
-    realm,
-    nextRealm,
-    canAttempt,
-    tribulationFailCount,
-    tribulationCooldownUntil,
-    pendingWrongCount,
-    onStartTribulation,
-  }) => {
-    const [nowTs, setNowTs] = useState(() => Date.now());
-
-    useEffect(() => {
-      if (!tribulationCooldownUntil || tribulationCooldownUntil <= Date.now()) return;
-      let id: number | null = null;
-      const sync = () => {
-        if (isAppPaused()) {
-          if (id !== null) {
-            window.clearInterval(id);
-            id = null;
-          }
-          return;
-        }
-        setNowTs(Date.now());
-        if (id === null) {
-          id = window.setInterval(() => setNowTs(Date.now()), 1000);
-        }
-      };
-      const unsub = subscribeAppPause(sync);
-      sync();
-      return () => {
-        unsub();
-        if (id !== null) window.clearInterval(id);
-      };
-    }, [tribulationCooldownUntil]);
-
-    const cooldownMs = tribulationCooldownUntil ? Math.max(0, tribulationCooldownUntil - nowTs) : 0;
-    const isCooldownActive = cooldownMs > 0;
-    const effectiveFailCount = isCooldownActive
-      ? 3
-      : tribulationCooldownUntil && nowTs >= tribulationCooldownUntil
-        ? 0
-        : tribulationFailCount;
-    const readyTribulation = canAttempt && !isCooldownActive;
-
-    return (
-      <div
-        className={`rounded-xl p-3 border flex flex-wrap items-center justify-between gap-3 ${
-          readyTribulation
-            ? 'bg-gradient-to-r from-purple-900/75 via-fuchsia-900/55 to-amber-900/55 border-amber-400/80 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
-            : isCooldownActive
-              ? 'bg-gradient-to-r from-rose-950/75 via-slate-900/90 to-slate-900/90 border-rose-500/50'
-              : 'bg-gradient-to-r from-slate-900/85 via-purple-950/40 to-slate-900/85 border-purple-500/35'
-        }`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {isCooldownActive ? (
-            <Clock className="w-5 h-5 shrink-0 text-rose-400 animate-pulse" />
-          ) : readyTribulation ? (
-            <Crown className="w-5 h-5 shrink-0 text-amber-300 animate-bounce" />
-          ) : (
-            <Lock className="w-5 h-5 shrink-0 text-slate-400" />
-          )}
-          <div className="min-w-0">
-            <div className="font-serif-sc font-bold text-xs sm:text-sm text-white">
-              {isMaxRealm
-                ? '应劫而升 · 已臻无极天尊圆满之境'
-                : isCooldownActive
-                  ? `应劫而升 · 天雷反噬静修冷却中（剩余 ${formatCooldown(cooldownMs)}）`
-                  : readyTribulation
-                    ? `应劫而升已开启！（胜出晋升【${nextRealm.fullName}】· 渡劫后需再通关解锁）`
-                    : `应劫而升 · 需先在「单人问道闯关」通过 1 个单元解锁`}
-            </div>
-            <div className="text-[11px] text-slate-300/90 mt-0.5">
-              {isCooldownActive
-                ? '连续 3 次应劫失败需静修 1 小时，冷却结束后自动恢复 3 次应劫机会'
-                : `规则：至少 ${Math.max(20, realm.tribulationQuestionCount)} 题（优先收录 ${pendingWrongCount} 道闯关错题）· 错 1 题即失败 · 剩余机会 ${Math.max(0, 3 - effectiveFailCount)}/3`}
-            </div>
-          </div>
-        </div>
-        <button
-          disabled={!readyTribulation}
-          onClick={() => {
-            if (!readyTribulation) return;
-            soundEngine.playThunder(realm.majorIndex + 1);
-            onStartTribulation();
-          }}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition shadow-lg shrink-0 ${
-            readyTribulation
-              ? 'bg-gradient-to-r from-amber-300 to-fuchsia-400 text-slate-950 hover:brightness-110 cursor-pointer'
-              : isCooldownActive
-                ? 'bg-rose-950/90 border border-rose-500/50 text-rose-300 cursor-not-allowed'
-                : 'bg-slate-800 border border-slate-700 text-slate-400 cursor-not-allowed'
-          }`}
-        >
-          {isMaxRealm
-            ? '已圆满'
-            : isCooldownActive
-              ? `⏳ 冷却 ${formatCooldown(cooldownMs)}`
-              : readyTribulation
-                ? '⚡ 立即应劫而升'
-                : '🔒 通关单元解锁'}
-        </button>
-      </div>
     );
   }
 );
 
 export const HomeLobby: React.FC<HomeLobbyProps> = ({
   onStartBattle,
+  onOpenLocalPvpSetup,
   onOpenOnlinePk,
-  onOpenWardrobe,
   onOpenWrongWords,
   onOpenCodex,
   onOpenAuth,
   onOpenLeaderboard,
   onOpenSect,
+  onOpenRetreat,
   onOpenGacha,
   onOpenAdmin,
 }) => {
   const {
     playerName,
     setPlayerName,
-    realmIndex,
     spiritStones,
     gachaTickets,
-    totalWins,
-    totalMatches,
-    bestCombo,
     selectedSubject,
     setSelectedSubject,
-    selectedBook,
-    setSelectedBook,
-    selectedMathGrade,
-    setSelectedMathGrade,
-    selectedUnit,
-    setSelectedUnit,
-    questionPreference,
-    setQuestionPreference,
-    selectedArena,
-    setSelectedArena,
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
     equippedArtifactId,
     equippedPetId,
     equippedDomainId,
-    pvpQuestionCount,
-    setPvpQuestionCount,
     wrongWords,
+    masteredWrongWords,
     englishCampaign,
+    retreatProgress,
     mathCampaign,
-    pendingTribulations,
-    tribulationFailCount,
-    tribulationCooldownUntil,
-    tribulationWrongQueue,
+    subjectStats,
+    localPvpStats,
+    tribulationBySubject,
     guestTrialMinutes,
     guestTrialStartedAt,
     authUser,
@@ -314,9 +191,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     toggleMute,
     canAttemptTribulation,
     addDevTestStones,
-    devSetRealmIndex,
     devUnlockAllStages,
-    devSetMathStage,
     devGrantTribulationChances,
     devClearTribulationCooldown,
     devSeedWrongWords,
@@ -326,39 +201,24 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     useShallow((s) => ({
       playerName: s.playerName,
       setPlayerName: s.setPlayerName,
-      realmIndex: s.realmIndex,
       spiritStones: s.spiritStones,
       gachaTickets: s.gachaTickets,
-      totalWins: s.totalWins,
-      totalMatches: s.totalMatches,
-      bestCombo: s.bestCombo,
       selectedSubject: s.selectedSubject,
       setSelectedSubject: s.setSelectedSubject,
-      selectedBook: s.selectedBook,
-      setSelectedBook: s.setSelectedBook,
-      selectedMathGrade: s.selectedMathGrade,
-      setSelectedMathGrade: s.setSelectedMathGrade,
-      selectedUnit: s.selectedUnit,
-      setSelectedUnit: s.setSelectedUnit,
-      questionPreference: s.questionPreference,
-      setQuestionPreference: s.setQuestionPreference,
-      selectedArena: s.selectedArena,
-      setSelectedArena: s.setSelectedArena,
       equippedCharacterId: s.equippedCharacterId,
       equippedSkins: s.equippedSkins,
       equippedWeaponId: s.equippedWeaponId,
       equippedArtifactId: s.equippedArtifactId,
       equippedPetId: s.equippedPetId,
       equippedDomainId: s.equippedDomainId,
-      pvpQuestionCount: s.pvpQuestionCount,
-      setPvpQuestionCount: s.setPvpQuestionCount,
       wrongWords: s.wrongWords,
+      masteredWrongWords: s.masteredWrongWords,
       englishCampaign: s.englishCampaign,
+      retreatProgress: s.retreatProgress,
       mathCampaign: s.mathCampaign,
-      pendingTribulations: s.pendingTribulations,
-      tribulationFailCount: s.tribulationFailCount,
-      tribulationCooldownUntil: s.tribulationCooldownUntil,
-      tribulationWrongQueue: s.tribulationWrongQueue,
+      subjectStats: s.subjectStats,
+      localPvpStats: s.localPvpStats,
+      tribulationBySubject: s.tribulationBySubject,
       guestTrialMinutes: s.guestTrialMinutes,
       guestTrialStartedAt: s.guestTrialStartedAt,
       authUser: s.authUser,
@@ -367,9 +227,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
       toggleMute: s.toggleMute,
       canAttemptTribulation: s.canAttemptTribulation,
       addDevTestStones: s.addDevTestStones,
-      devSetRealmIndex: s.devSetRealmIndex,
       devUnlockAllStages: s.devUnlockAllStages,
-      devSetMathStage: s.devSetMathStage,
       devGrantTribulationChances: s.devGrantTribulationChances,
       devClearTribulationCooldown: s.devClearTribulationCooldown,
       devSeedWrongWords: s.devSeedWrongWords,
@@ -378,85 +236,175 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     }))
   );
 
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(playerName);
+  const [manifest, setManifest] = useState<VocabManifest | null>(null);
+  const [showDevPanel, setShowDevPanel] = useState(false);
+  const [devToast, setDevToast] = useState<string | null>(null);
+  const [mySect, setMySect] = useState<MySectPayload | null>(null);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [wardrobeTab, setWardrobeTab] = useState<InlineWardrobeTab>('skins');
+  const [wardrobePreview, setWardrobePreview] = useState<WardrobeLivePreview | null>(null);
+  const heroStageRef = useRef<HTMLDivElement | null>(null);
+  const [heroTargetUv, setHeroTargetUv] = useState<[number, number]>([0.36, 0.52]);
+
+  useEffect(() => {
+    const syncHeroUv = () => {
+      const el = heroStageRef.current;
+      if (!el || typeof window === 'undefined') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const x = (rect.left + rect.width / 2) / Math.max(1, window.innerWidth);
+      const y = (rect.top + rect.height / 2) / Math.max(1, window.innerHeight);
+      setHeroTargetUv([
+        Number(Math.max(0.12, Math.min(0.88, x)).toFixed(3)),
+        Number(Math.max(0.15, Math.min(0.85, y)).toFixed(3)),
+      ]);
+    };
+    const raf = window.requestAnimationFrame(syncHeroUv);
+    window.addEventListener('resize', syncHeroUv, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', syncHeroUv);
+    };
+  }, [wardrobeOpen]);
+
+  const openInlineWardrobe = (tab: InlineWardrobeTab = 'skins') => {
+    soundEngine.playClick();
+    setWardrobeTab(tab);
+    setWardrobeOpen(true);
+  };
+
+  const closeInlineWardrobe = () => {
+    setWardrobeOpen(false);
+    setWardrobePreview(null);
+  };
+
   const isLocalDev =
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1'].includes(window.location.hostname);
-
-  const [showDevPanel, setShowDevPanel] = useState(false);
-  const [devToast, setDevToast] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState(playerName);
-  const [manifest, setManifest] = useState<VocabManifest | null>(null);
-  const [mySect, setMySect] = useState<MySectPayload | null>(null);
-  const [, setCooldownTick] = useState(0);
 
   useEffect(() => {
     loadVocabManifest().then((m) => setManifest(m));
   }, []);
 
   useEffect(() => {
-    if (!authToken) return;
-    let alive = true;
+    let cancelled = false;
+    if (!authToken) {
+      setMySect(null);
+      return;
+    }
     apiClient
       .getMySect(authToken)
       .then((res) => {
-        if (alive) setMySect(res);
+        if (!cancelled) setMySect(res);
       })
       .catch(() => {
-        if (alive) setMySect(null);
+        if (!cancelled) setMySect(null);
       });
     return () => {
-      alive = false;
+      cancelled = true;
     };
   }, [authToken]);
 
-  // Single one-shot timeout at exact cooldown expiry (no 1-second full-lobby re-renders!)
-  useEffect(() => {
-    if (!tribulationCooldownUntil) return;
-    const remain = tribulationCooldownUntil - Date.now();
-    if (remain <= 0) return;
-    const id = window.setTimeout(() => setCooldownTick((n) => n + 1), remain + 50);
-    return () => window.clearTimeout(id);
-  }, [tribulationCooldownUntil]);
-
-  const realm = getRealmByIndex(realmIndex);
-  const isMaxRealm = realmIndex >= REALM_STAGES.length - 1;
-  const nextRealm = isMaxRealm ? realm : getRealmByIndex(realmIndex + 1);
   const hero = getCharacterById(equippedCharacterId);
   const skin = getSkinById(equippedSkins[hero.id] ?? hero.defaultSkinId);
-  const weapon = getSpiritWeaponById(equippedWeaponId);
-  const artifact = getArtifactById(equippedArtifactId);
+  const weapon = equippedWeaponId ? getSpiritWeaponById(equippedWeaponId) : null;
+  const artifact = equippedArtifactId ? getArtifactById(equippedArtifactId) : null;
   const pet = getPetById(equippedPetId);
   const activeDomain = getDomainById(equippedDomainId);
 
+  const displayHero =
+    wardrobeOpen && wardrobePreview ? getCharacterById(wardrobePreview.characterId) : hero;
+  const displaySkin =
+    wardrobeOpen && wardrobePreview ? getSkinById(wardrobePreview.skinId) : skin;
+  const displayWeapon =
+    wardrobeOpen && wardrobePreview
+      ? wardrobePreview.weaponId
+        ? getSpiritWeaponById(wardrobePreview.weaponId)
+        : null
+      : weapon;
+  const displayArtifact =
+    wardrobeOpen && wardrobePreview
+      ? wardrobePreview.artifactId
+        ? getArtifactById(wardrobePreview.artifactId)
+        : null
+      : artifact;
+  const displayPet =
+    wardrobeOpen && wardrobePreview ? getPetById(wardrobePreview.petId) : pet;
+  const displayDomain =
+    wardrobeOpen && wardrobePreview ? getDomainById(wardrobePreview.domainId) : activeDomain;
+
   const heroShowcase = useHeroCardShowcase({
-    weapon,
-    artifact,
-    pet,
+    weapon: displayWeapon,
+    artifact: displayArtifact,
+    pet: displayPet,
     autoSchedule: true,
     triggerOnChange: true,
   });
-  const activeArena = ARENAS.find((a) => a.id === selectedArena) ?? ARENAS[0];
-  const wrongCount = Object.keys(wrongWords).length;
-  const isCooldownActive = Boolean(tribulationCooldownUntil && tribulationCooldownUntil > Date.now());
-  const canAttemptNow = canAttemptTribulation();
-  const readyTribulation = canAttemptNow && !isCooldownActive;
-  const totalClearedEnglish =
-    (englishCampaign?.primary?.clearedUnits?.length ?? 0) +
-    (englishCampaign?.middle?.clearedUnits?.length ?? 0) +
-    (englishCampaign?.high?.clearedUnits?.length ?? 0);
-  const totalClearedMath =
-    (mathCampaign?.math_low?.clearedStages?.length ?? 0) +
-    (mathCampaign?.math_mid?.clearedStages?.length ?? 0) +
-    (mathCampaign?.math_high?.clearedStages?.length ?? 0);
-  const totalClearedStages = totalClearedEnglish + totalClearedMath;
-  const realmSubPct = Math.min(100, Math.round((realm.subIndex / realm.subCount) * 100));
-  const pendingWrongCount = Math.max(
-    tribulationWrongQueue?.length ?? 0,
-    Object.keys(wrongWords).length
+
+  const handleWardrobeTriggerVfx = (kind: 'mount' | 'artifact' | 'pet') => {
+    if (kind === 'mount') heroShowcase.triggerMount(false);
+    else if (kind === 'artifact') heroShowcase.triggerArtifact(false);
+    else if (kind === 'pet') heroShowcase.triggerPet(true);
+  };
+
+  // ===== SUBJECT-ISOLATED STATS & SEQUENTIAL STAGE PROGRESS =====
+  const englishTotalStages = getEnglishTotalStages(manifest);
+  const englishCleared = getEnglishClearedCount(englishCampaign);
+  const englishCurrentStage = getEnglishUnlockedGlobalStage(englishCampaign, manifest);
+  const englishFrontier = globalStageToBookUnit(englishCurrentStage, manifest);
+  const englishFrontierCp =
+    englishCampaign?.[englishFrontier.bookId]?.checkpoints?.[englishFrontier.localUnit];
+
+  const mathCleared = getMathClearedCount(mathCampaign);
+  const mathCurrentStage = getMathUnlockedGlobalStage(mathCampaign);
+  const mathFrontier = globalMathToGradeStage(mathCurrentStage);
+  const mathFrontierCp =
+    mathCampaign?.[mathFrontier.gradeId]?.checkpoint?.stage === mathFrontier.localStage
+      ? mathCampaign[mathFrontier.gradeId].checkpoint
+      : null;
+
+  const isEnglish = selectedSubject === 'english';
+  const activeTotalStages = isEnglish ? englishTotalStages : MATH_TOTAL_STAGES;
+  const activeCurrentStage = isEnglish ? englishCurrentStage : mathCurrentStage;
+  const activeClearedStages = isEnglish ? englishCleared : mathCleared;
+  const stageProgressPct = Math.min(
+    100,
+    Math.max(2, Math.round((activeClearedStages / Math.max(1, activeTotalStages)) * 100))
   );
-  const currentBookUnits = manifest?.books?.[selectedBook]?.units ?? 0;
+
+  const curSubjBattleStats = subjectStats?.[selectedSubject] ?? { wins: 0, matches: 0, bestCombo: 0 };
+  const curSubjLocalPvp = localPvpStats?.[selectedSubject] ?? { matches: 0, p1Wins: 0, p2Wins: 0 };
+  const curTrib = tribulationBySubject?.[selectedSubject] ?? {
+    pendingStage: null,
+    failCount: 0,
+    cooldownUntil: null,
+    clearedCount: 0,
+  };
+
+  let totalRetreatClearedLayers = 0;
+  let totalRetreatCompletedBooks = 0;
+  for (const rb of RETREAT_BOOKS) {
+    const rp = retreatProgress?.[rb.id];
+    const cFull = rp?.full?.clearedUnits?.length ?? 0;
+    const cDelta = rp?.delta?.clearedUnits?.length ?? 0;
+    totalRetreatClearedLayers += Math.max(cFull, cDelta);
+    if (rp?.medalUnlockedAt) totalRetreatCompletedBooks += 1;
+  }
+
+  const wrongCount = Object.keys(wrongWords).length;
+  const activeSubjectWrongCount = Object.values(wrongWords).filter((r) =>
+    isEnglish ? !r.word.id.startsWith('math_') : r.word.id.startsWith('math_')
+  ).length;
+  const masteredSubjectWrongCount = Object.values(masteredWrongWords ?? {}).filter((r) =>
+    isEnglish ? !r.word.id.startsWith('math_') : r.word.id.startsWith('math_')
+  ).length;
+
+  const sectTitleText = mySect?.sect
+    ? `${mySect.sect.name} · ${mySect.myRole === 'master' ? '门主' : '弟子'}`
+    : '化外散修';
 
   const saveName = () => {
     setPlayerName(nameDraft);
@@ -465,963 +413,594 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
 
   const notifyDev = (msg: string) => {
     setDevToast(msg);
-    window.setTimeout(() => {
-      setDevToast((cur) => (cur === msg ? null : cur));
-    }, 2400);
+    window.setTimeout(() => setDevToast((prev) => (prev === msg ? null : prev)), 2600);
   };
 
-  const jumpToMajorRealm = (majorIdx: number) => {
-    const firstIdx = REALM_STAGES.findIndex((r) => r.majorIndex === majorIdx);
-    if (firstIdx >= 0) {
-      devSetRealmIndex(firstIdx);
-      notifyDev(`已切换境界至【${REALM_STAGES[firstIdx].fullName}】`);
+  const WARDROBE_LEFT_TABS: Array<{
+    id: InlineWardrobeTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    accentClass: string;
+  }> = [
+    { id: 'skins', label: '门派仙裳', icon: Shirt, accentClass: 'text-amber-200' },
+    { id: 'weapons', label: '御风飞行', icon: Wind, accentClass: 'text-cyan-200' },
+    { id: 'artifacts', label: '上古法宝', icon: Gem, accentClass: 'text-amber-200' },
+    { id: 'pets', label: '灵宠仙兽', icon: Cat, accentClass: 'text-emerald-200' },
+    { id: 'domains', label: '仙道领域', icon: Orbit, accentClass: 'text-purple-200' },
+  ];
+
+  const handleToggleLeftWardrobeTab = (tabId: InlineWardrobeTab) => {
+    soundEngine.playClick();
+    if (wardrobeOpen && wardrobeTab === tabId) {
+      closeInlineWardrobe();
+    } else {
+      setWardrobeTab(tabId);
+      setWardrobeOpen(true);
     }
   };
 
   return (
-    <div className="min-h-screen w-full relative bg-[#060913] text-slate-100 overflow-x-hidden flex flex-col">
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <img
-          src={activeArena.imageUrl}
-          alt=""
-          className="w-full h-full object-cover opacity-22 blur-[2px] scale-105"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#060913]/85 via-[#060913]/75 to-[#060913]" />
-      </div>
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full relative flex flex-col bg-[#07121e] text-slate-100 select-none">
+      {/* ===== 2.5D CELESTIAL PALACE DUSK-GOLD BACKDROP ===== */}
+      <CelestialPalaceBackdrop
+        dimForShowcase={Boolean(displayDomain) || wardrobeOpen}
+        domainGlow={displayDomain?.cardGlow ?? null}
+      />
 
-      {/* ===== TOP NAVIGATION BAR ===== */}
-      <header className="relative z-20 px-4 md:px-8 pt-4 pb-3 bg-slate-950/90 border-b border-white/10">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-500 to-purple-600 flex items-center justify-center shadow-[0_0_24px_rgba(56,189,248,0.45)]">
-              <Swords className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-calligraphy text-3xl md:text-4xl text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-white to-cyan-200 tracking-wider">
-                  词剑问仙
-                </h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">
-                  英语 · 数学 双学科 PK
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                国风仙侠学习竞技 PK · 6282 词卷 + 小学 1~6 年级数学 · 好友联机
-              </p>
-            </div>
-          </div>
+      {/* ===== FULL-VIEWPORT DEEP BACKDROP LAYER: Giant Sky-Filling Artifact Resonance Phantom (Behind Hero & All Cards!) ===== */}
+      <HeroCardVfxOverlay
+        event={heroShowcase.vfxEvent}
+        layer="backdrop"
+        fullScreenBackdrop
+        launchOriginUv={PALACE_GATE_ROOF_UV}
+        heroTargetUv={heroTargetUv}
+        className="fixed inset-0 w-full h-full z-[6]"
+      />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold">
-              <Coins className="w-4 h-4 text-amber-300" />
-              <span>{spiritStones}</span>
-              <span className="text-xs font-normal text-amber-300/80">灵石</span>
-              {isLocalDev && (
-                <button
-                  onClick={() => {
-                    soundEngine.playVictory();
-                    addDevTestStones(100000);
-                  }}
-                  title="仅本地 localhost 开发环境可见，线上生产包自动剔除"
-                  className="ml-1 px-1.5 py-0.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black transition cursor-pointer"
-                >
-                  +10万测试
-                </button>
-              )}
-            </div>
+      {/* ===== FULL-VIEWPORT FOREGROUND TRAJECTORY LAYER: Gate-Roof Hero Sword-Wind & Pet Big-to-Small Stardust Ribbon ===== */}
+      <HeroCardVfxOverlay
+        event={heroShowcase.vfxEvent}
+        layer="foreground"
+        launchOriginUv={PALACE_GATE_ROOF_UV}
+        heroTargetUv={heroTargetUv}
+        className="fixed inset-0 w-full h-full z-[26]"
+      />
 
-            <GuestTrialAuthButton
-              authUsername={authUser?.username ?? null}
-              guestTrialMinutes={guestTrialMinutes}
-              guestTrialStartedAt={guestTrialStartedAt}
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenAuth();
-              }}
+      {/* ===== FLOATING TOP HUD BAR (Top-Left Open Frost-Sword Nameplate ALWAYS visible + Top-Right Resources) ===== */}
+      <header className="relative z-30 w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-1 flex flex-wrap items-start justify-between gap-3">
+        {/* Top-Left: Permanent Open Frost-Sword & Vermilion-Seal Player + Hero Nameplate */}
+        <div className="relative w-full sm:w-[470px] max-w-[94vw] min-h-[126px] pt-4 pb-11 px-6 sm:px-8 flex flex-col justify-center gap-1.5">
+            {/* Open Floating Vermilion Brush Splash + Horizontal Frost-Dragon Sword Bottom Border ONLY */}
+            <img
+              src="/assets/lobby/hero_info_frame.png"
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-full object-fill select-none drop-shadow-[0_10px_24px_rgba(3,12,28,0.85)]"
             />
 
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenGacha();
-              }}
-              className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-amber-500/20 hover:from-fuchsia-500/30 hover:to-amber-500/30 border border-fuchsia-400/50 text-fuchsia-200 text-xs sm:text-sm font-extrabold transition cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" /> 天机抽卡
-              {gachaTickets > 0 && (
-                <span className="px-1.5 rounded-full bg-fuchsia-500 text-white text-[10px] font-black">
-                  {gachaTickets}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenSect();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-indigo-400/45 text-indigo-200 text-xs sm:text-sm font-bold transition cursor-pointer"
-            >
-              <Building2 className="w-4 h-4 text-indigo-300" /> 宗门
-            </button>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenCodex();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/45 text-cyan-200 text-xs sm:text-sm font-bold transition cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4 text-cyan-300" /> 仙门宝典
-            </button>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenLeaderboard();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold transition cursor-pointer"
-            >
-              <Trophy className="w-4 h-4 text-amber-300" /> 仙榜
-            </button>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenWardrobe();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-purple-400/40 text-purple-200 text-xs sm:text-sm font-bold transition cursor-pointer"
-            >
-              <Shirt className="w-4 h-4 text-purple-300" /> 万宝仙阁
-            </button>
-
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenWrongWords();
-              }}
-              className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-rose-400/40 text-rose-200 text-xs sm:text-sm font-bold transition cursor-pointer"
-            >
-              <Skull className="w-4 h-4 text-rose-300" /> 错词
-              {wrongCount > 0 && (
-                <span className="px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
-                  {wrongCount}
-                </span>
-              )}
-            </button>
-
-            {authUser?.role === 'admin' && (
-              <button
-                onClick={() => {
-                  soundEngine.playClick();
-                  onOpenAdmin();
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-orange-500/25 hover:from-amber-500/35 hover:to-orange-500/35 border border-amber-400/60 text-amber-200 text-xs sm:text-sm font-extrabold shadow-[0_0_16px_rgba(251,191,36,0.22)] transition cursor-pointer"
-              >
-                <Shield className="w-4 h-4 text-amber-300" /> 管理后台
-              </button>
-            )}
-
-            {isLocalDev && (
-              <button
-                onClick={() => {
-                  soundEngine.playClick();
-                  setShowDevPanel((v) => !v);
-                }}
-                title="仅本地 localhost 开发环境可见，线上生产包自动剔除"
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer ${
-                  showDevPanel
-                    ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-[0_0_18px_rgba(52,211,153,0.45)]'
-                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/45 text-emerald-200'
-                }`}
-              >
-                <Wrench className="w-4 h-4" />
-                测试台
-              </button>
-            )}
-
-            <button
-              onClick={toggleMute}
-              className="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 transition cursor-pointer"
-              title={muted ? '开启声音' : '静音'}
-            >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ===== LOCAL-ONLY DEV TESTING CONSOLE (localhost / DEV only, stripped from prod) ===== */}
-      {isLocalDev && showDevPanel && (
-        <div className="relative z-20 px-4 md:px-8 pt-3">
-          <div className="max-w-7xl mx-auto rounded-2xl border border-emerald-400/45 bg-slate-950/95 p-3.5 shadow-[0_0_28px_rgba(16,185,129,0.2)] space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-500/20">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                <Wrench className="w-4 h-4" />
-                <span>本地开发测试台（仅 localhost 可见 · 线上构建自动剔除）</span>
-                {devToast && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold">
-                    ✓ {devToast}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-slate-400">
-                提示：进入单人闯关或「应劫而升」后，顶部也提供「跳至最后1题 / 秒答 / 测失败」按钮
-              </span>
-            </div>
-
-            {/* Row 1: Realm direct jumping */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-slate-400 font-bold mr-1">境界直跳：</span>
-              <button
-                onClick={() => {
-                  const next = Math.max(0, realmIndex - 1);
-                  devSetRealmIndex(next);
-                  notifyDev(`境界 → ${getRealmByIndex(next).fullName}`);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold cursor-pointer"
-              >
-                -1重
-              </button>
-              <button
-                onClick={() => {
-                  const next = Math.min(REALM_STAGES.length - 1, realmIndex + 1);
-                  devSetRealmIndex(next);
-                  notifyDev(`境界 → ${getRealmByIndex(next).fullName}`);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold cursor-pointer"
-              >
-                +1重
-              </button>
-              <button
-                onClick={() => {
-                  const nextMajor = Math.min(MAJOR_REALMS.length - 1, realm.majorIndex + 1);
-                  jumpToMajorRealm(nextMajor);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold cursor-pointer"
-              >
-                +1大境
-              </button>
-              <select
-                value={realm.majorIndex}
-                onChange={(e) => jumpToMajorRealm(Number(e.target.value))}
-                className="px-2 py-1 rounded-lg bg-slate-900 border border-amber-400/45 text-amber-200 font-bold outline-none cursor-pointer"
-                title="直接跳转到指定大境界第 1 重"
-              >
-                {MAJOR_REALMS.map((m) => (
-                  <option key={m.majorIndex} value={m.majorIndex}>
-                    {m.name}境（共{m.subCount}重）
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={() => {
-                  devSetRealmIndex(REALM_STAGES.length - 1);
-                  notifyDev('已升至满境【无极天尊 12重】');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-fuchsia-200 font-bold cursor-pointer"
-              >
-                满境(无极12重)
-              </button>
-              <span className="text-[11px] font-mono text-cyan-300 ml-1">
-                当前 {realm.fullName} ({realmIndex + 1}/{REALM_STAGES.length})
-              </span>
-            </div>
-
-            {/* Row 2: Stages, BOSS, Tribulation & Wrong-Words */}
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-slate-400 font-bold mr-1">关卡/天劫：</span>
-              <button
-                onClick={() => {
-                  soundEngine.playVictory();
-                  devUnlockAllStages();
-                  notifyDev('已解锁英/数全部关卡（可任选全 7 只山海经 BOSS）');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold cursor-pointer"
-              >
-                🔓 全解锁英/数关卡(全BOSS)
-              </button>
-              <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 border border-cyan-400/35 text-cyan-200 font-bold">
-                <span>数学当前关:</span>
-                <select
-                  value={mathCampaign?.[selectedMathGrade]?.unlockedStage ?? 1}
-                  onChange={(e) => {
-                    const st = Number(e.target.value);
-                    devSetMathStage(selectedMathGrade, st);
-                    notifyDev(`数学关卡已设为第 ${st} 关`);
-                  }}
-                  className="bg-transparent text-amber-300 outline-none cursor-pointer"
-                >
-                  {Array.from({ length: 20 }, (_, i) => i + 1).map((st) => (
-                    <option key={st} value={st} className="bg-slate-900 text-white">
-                      第{st}关
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                onClick={() => {
-                  soundEngine.playVictory();
-                  devGrantTribulationChances(1);
-                  notifyDev('已解锁 1 次「应劫而升」资格并清除冷却');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/55 text-purple-200 font-bold cursor-pointer"
-              >
-                ⚡ 解锁1次应劫资格
-              </button>
-              <button
-                onClick={() => {
-                  devResetGuestLimit();
-                  notifyDev(`已重置游客试玩倒计时（当前 ${guestTrialMinutes} 分钟）`);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold cursor-pointer"
-              >
-                👤 重置游客试玩时长
-              </button>
-              <button
-                onClick={() => {
-                  devClearTribulationCooldown();
-                  notifyDev('已清除天劫 1 小时冷却并恢复 3/3 次机会');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold cursor-pointer"
-              >
-                ⏱ 清天劫冷却
-              </button>
-              <button
-                onClick={() => {
-                  devSeedWrongWords();
-                  notifyDev('已注入 5 道测试错题（错词本 & 应劫优先题库生效）');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 font-bold cursor-pointer"
-              >
-                💀 注入5道错题
-              </button>
-              <button
-                onClick={() => {
-                  devResetProgress();
-                  notifyDev('已重置境界与关卡至炼气1重（保留已购外观/灵石）');
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold cursor-pointer"
-              >
-                🔄 重置境界与关卡
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===== MAIN TWO-COLUMN CONTENT ===== */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* LEFT COLUMN (5 cols) */}
-        <section className="lg:col-span-5 flex flex-col gap-4">
-          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 shadow-xl">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
+            {/* Row 1: Player Name + Sect Badge (left) | 邀请码 only (top-right corner) */}
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 {editingName ? (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <input
                       value={nameDraft}
                       onChange={(e) => setNameDraft(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && saveName()}
                       maxLength={12}
                       autoFocus
-                      className="px-2.5 py-1 rounded-lg bg-slate-900 border border-cyan-400 text-sm text-white outline-none w-32"
+                      className="w-28 bg-slate-900/90 border border-cyan-300/60 rounded-lg px-2 py-0.5 text-sm font-bold text-white outline-none"
                     />
                     <button
                       onClick={saveName}
-                      className="px-2.5 py-1 rounded-lg bg-cyan-500 text-slate-950 text-xs font-bold cursor-pointer"
+                      className="px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
                     >
-                      保存
+                      定
                     </button>
                   </div>
                 ) : (
-                  <>
-                    <span className="font-serif-sc text-lg font-bold text-white">{playerName}</span>
-                    <button
-                      onClick={() => {
-                        setNameDraft(playerName);
-                        setEditingName(true);
-                      }}
-                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-cyan-300 cursor-pointer"
-                      title="修改道号"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  </>
+                  <button
+                    onClick={() => {
+                      setNameDraft(playerName);
+                      setEditingName(true);
+                    }}
+                    className="flex items-center gap-1 text-base sm:text-lg font-serif-sc font-extrabold text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)] hover:text-amber-200 transition cursor-pointer"
+                    title="修改道号"
+                  >
+                    <span className="truncate max-w-[120px]">{playerName}</span>
+                    <Pencil className="w-3.5 h-3.5 text-amber-100/90 shrink-0 drop-shadow" />
+                  </button>
                 )}
-              </div>
 
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-extrabold bg-gradient-to-r ${realm.badgeGradient} text-slate-950 shadow`}
-              >
-                {realm.fullName} · {realm.title}
-              </span>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">
-                  {isMaxRealm
-                    ? '✨ 天道无极 · 修行圆满'
-                    : readyTribulation
-                      ? `⚡ 已获 ${pendingTribulations} 次应劫资格！可应劫破境`
-                      : `当前【${realm.majorName}】境（共 ${realm.subCount} 重 · 通关单元即可应劫升级）`}
-                </span>
-                <span className="font-mono font-bold text-cyan-300">
-                  第 {realm.subIndex}/{realm.subCount} 重 · 总 {realm.index + 1}/{REALM_STAGES.length}
-                </span>
-              </div>
-              <div className="relative h-3 w-full rounded-full bg-slate-900/65 border border-cyan-100/25 shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] overflow-hidden">
-                <div
-                  className="relative h-full rounded-full overflow-hidden transition-all duration-500"
-                  style={{
-                    width: `${realmSubPct}%`,
-                    boxShadow: '0 0 10px rgba(251,191,36,0.85)',
+                <button
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenSect();
                   }}
+                  className="px-2 py-0.5 rounded-full bg-slate-950/60 hover:bg-slate-900/80 border border-amber-200/45 text-[11px] font-serif-sc font-bold text-amber-50 shadow-sm transition cursor-pointer shrink-0"
+                  title="前往宗门"
                 >
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      backgroundImage:
-                        'linear-gradient(90deg, #b45309 0%, #f59e0b 25%, #fef08a 50%, #fbbf24 75%, #b45309 100%)',
-                    }}
-                  />
-                  <div
-                    className="absolute inset-y-0 left-0 w-[200%] anim-liquid-wave opacity-80"
-                    style={{
-                      backgroundImage:
-                        'linear-gradient(90deg, rgba(255,251,235,0) 0%, rgba(254,240,138,0.45) 14%, rgba(255,255,255,0.88) 25%, rgba(253,224,71,0.42) 36%, rgba(255,251,235,0) 50%, rgba(254,240,138,0.45) 64%, rgba(255,255,255,0.88) 75%, rgba(253,224,71,0.42) 86%, rgba(255,251,235,0) 100%)',
-                    }}
-                  />
-                  <div className="absolute inset-x-0 top-[1px] h-[3px] bg-gradient-to-b from-white/65 to-transparent" />
-                </div>
-                <div className="absolute inset-x-1 top-[1px] h-[2px] rounded-full bg-gradient-to-b from-white/25 to-transparent pointer-events-none" />
+                  {sectTitleText}
+                </button>
               </div>
+
+              <GuestTrialAuthButton
+                authUsername={authUser?.username ?? null}
+                guestTrialMinutes={guestTrialMinutes}
+                guestTrialStartedAt={guestTrialStartedAt}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenAuth();
+                }}
+              />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-slate-800/80 text-center">
-              <div>
-                <div className="text-[11px] text-slate-400">闯关已通关</div>
-                <div className="text-xs font-mono font-bold text-emerald-300 mt-0.5">
-                  {totalClearedStages} 关 · 应劫 {pendingTribulations}
-                </div>
+            {/* Row 2: Open Hero Character & Skin + Ultimate (Floating cleanly over the bold vermilion brush splash!) */}
+            <button
+              type="button"
+              onClick={() => openInlineWardrobe('skins')}
+              className="relative z-10 w-full flex items-center justify-between gap-2 py-0.5 hover:brightness-115 transition cursor-pointer text-left"
+              title="点击进入门派仙裳换装"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-bold shrink-0 shadow ${
+                    RARITY_STYLE_MAP[displaySkin.rarity].badge
+                  }`}
+                >
+                  {displaySkin.rarity}
+                </span>
+                <span className="font-calligraphy text-xl sm:text-2xl text-white tracking-wider leading-none truncate drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+                  {displayHero.name} · {displaySkin.name}
+                </span>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-400">战绩胜场</div>
-                <div className="text-xs font-mono font-bold text-amber-300 mt-0.5">
-                  {totalWins} 胜 / {totalMatches} 场
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-400">最高连击</div>
-                <div className="text-xs font-mono font-bold text-rose-300 mt-0.5">
-                  {bestCombo} 连击
-                </div>
-              </div>
-            </div>
+              <span className="inline-flex items-center gap-1 text-xs text-amber-200 font-serif-sc font-bold shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+                <Zap className="w-3.5 h-3.5 text-amber-300" />
+                {displayHero.ultimate.name}
+              </span>
+            </button>
           </div>
 
-          <div className="relative flex-1 min-h-[380px] rounded-2xl border border-slate-700/70 bg-slate-950/88 overflow-hidden flex flex-col items-center justify-between pt-11 pb-4 px-5 shadow-2xl">
-            <div
-              className="absolute inset-0 transition-all duration-500"
-              style={{
-                background: activeDomain
-                  ? `radial-gradient(circle at 50% 45%, ${activeDomain.cardGlow} 0%, transparent 68%)`
-                  : 'radial-gradient(circle at 50% 45%, rgba(148,163,184,0.12) 0%, transparent 62%)',
-              }}
-            />
-
-            <div className="absolute top-3 left-4 right-4 flex items-center justify-between z-20 gap-2">
-              <div className="px-3 py-1 rounded-full bg-slate-950/75 border border-white/15 text-xs font-serif-sc text-cyan-200 truncate">
-                {mySect?.sect
-                  ? `${mySect.sect.name} · ${mySect.myRole === 'master' ? '门主' : '弟子'}`
-                  : '化外散修'}
-              </div>
+        {/* Top-Right: Unified Resources + Lobby Function Strip (Merged 天机抽卡/天机签 + 宗门/仙门宝典/仙榜) */}
+        <div className="relative flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {/* Spirit Stones Pill */}
+          <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 backdrop-blur-md border border-amber-300/40 text-amber-200 font-bold text-xs shadow-lg">
+            <Coins className="w-3.5 h-3.5 text-amber-300" />
+            <span className="font-mono text-amber-100">{spiritStones}</span>
+            {isLocalDev && (
               <button
-                onClick={onOpenWardrobe}
-                className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer shrink-0 ${
-                  RARITY_STYLE_MAP[skin.rarity].badge
-                }`}
+                onClick={() => {
+                  soundEngine.playVictory();
+                  addDevTestStones(100000);
+                }}
+                className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-400/90 hover:bg-emerald-300 text-slate-950 text-[10px] font-black cursor-pointer"
+                title="本地测试加灵石"
               >
-                {hero.name}·{skin.name}
+                +10万
               </button>
-            </div>
+            )}
+          </div>
 
-            <div className="relative z-10 my-auto pt-7 sm:pt-9 pb-1 flex items-center justify-center">
+          {/* Merged Gacha & Tickets Pill (天机抽卡 · 天机签合一) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenGacha();
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-r from-fuchsia-500/28 to-amber-500/22 hover:from-fuchsia-500/38 hover:to-amber-500/32 backdrop-blur-md border border-fuchsia-300/55 text-fuchsia-100 font-bold text-xs shadow-lg transition cursor-pointer"
+            title="前往天机抽卡（当前天机签数）"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <span>天机抽卡</span>
+            <span className="px-1.5 rounded-full bg-fuchsia-500/90 font-mono text-[10px] font-black text-white">
+              {gachaTickets}
+            </span>
+          </button>
+
+          {/* Sect Hall */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenSect();
+            }}
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-indigo-300/45 text-indigo-100 font-bold text-xs shadow-lg transition cursor-pointer"
+          >
+            <Building2 className="w-3.5 h-3.5 text-indigo-300" />
+            <span>宗门</span>
+          </button>
+
+          {/* Immortal Codex */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenCodex();
+            }}
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-cyan-300/45 text-cyan-100 font-bold text-xs shadow-lg transition cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-cyan-300" />
+            <span>仙门宝典</span>
+          </button>
+
+          {/* Leaderboard */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              onOpenLeaderboard();
+            }}
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-amber-300/45 text-amber-100 font-bold text-xs shadow-lg transition cursor-pointer"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+            <span>仙榜</span>
+          </button>
+
+          {authUser?.role === 'admin' && (
+            <button
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenAdmin();
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/30 to-orange-600/30 hover:brightness-110 backdrop-blur-md border border-amber-300/60 text-amber-100 text-xs font-extrabold shadow-lg transition cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5 text-amber-300" /> 管理后台
+            </button>
+          )}
+
+          {isLocalDev && (
+            <button
+              onClick={() => {
+                soundEngine.playClick();
+                setShowDevPanel((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border backdrop-blur-md transition cursor-pointer ${
+                showDevPanel
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                  : 'bg-[#071424]/78 hover:bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" /> 测试台
+            </button>
+          )}
+
+          <button
+            onClick={toggleMute}
+            className="p-2 rounded-full bg-[#071424]/78 hover:bg-[#0f2238] backdrop-blur-md border border-amber-200/30 text-amber-100 transition cursor-pointer"
+            title={muted ? '开启声音' : '静音'}
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+
+          {/* Local Dev Console Floating Popover (Never shifts the stage!) */}
+          {isLocalDev && showDevPanel && (
+            <div className="absolute right-0 top-11 z-50 w-[340px] sm:w-[460px] rounded-2xl border border-emerald-400/55 bg-slate-950/95 backdrop-blur-xl p-3.5 shadow-[0_14px_44px_rgba(0,0,0,0.8)] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-500/20">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>本地测试台（localhost）</span>
+                </div>
+                {devToast && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold truncate max-w-[240px]">
+                    ✓ {devToast}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <button
+                  onClick={() => {
+                    soundEngine.playVictory();
+                    devUnlockAllStages();
+                    notifyDev('已解锁英/数全部顺延关卡');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold cursor-pointer"
+                >
+                  🔓 全解锁关卡
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.playVictory();
+                    devGrantTribulationChances(1);
+                    notifyDev(`已解锁【${isEnglish ? '英语' : '小学数学'}】渡劫资格`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/55 text-purple-200 font-bold cursor-pointer"
+                >
+                  ⚡ 解锁当前渡劫
+                </button>
+                <button
+                  onClick={() => {
+                    devClearTribulationCooldown();
+                    notifyDev('已清除双学科渡劫冷却');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold cursor-pointer"
+                >
+                  ⏱ 清渡劫冷却
+                </button>
+                <button
+                  onClick={() => {
+                    devSeedWrongWords();
+                    notifyDev('已注入 5 道测试错题');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 font-bold cursor-pointer"
+                >
+                  💀 注入5道错题
+                </button>
+                <button
+                  onClick={() => {
+                    devResetGuestLimit();
+                    notifyDev(`已重置游客试玩时长（${guestTrialMinutes}分）`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold cursor-pointer"
+                >
+                  👤 重置试玩
+                </button>
+                <button
+                  onClick={() => {
+                    devResetProgress();
+                    notifyDev('已重置英/数关卡进度至第 1 关');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-bold cursor-pointer"
+                >
+                  🔄 重置进度
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Mobile Compact Wardrobe Category Bar (< lg) */}
+      {!wardrobeOpen && (
+        <div className="relative z-20 flex lg:hidden flex-wrap items-center gap-1.5 px-3 pt-1">
+          {WARDROBE_LEFT_TABS.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => handleToggleLeftWardrobeTab(t.id)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#071424]/78 backdrop-blur-md border border-amber-200/30 text-xs font-bold text-slate-100 cursor-pointer"
+              >
+                <Icon className={`w-3.5 h-3.5 ${t.accentClass}`} />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ===== MAIN OPEN 3-ZONE STAGE (Permanent Left 5 Wardrobe Diamonds + Open Hero + Right Tabs & Cards) ===== */}
+      <main className="relative z-20 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-2 flex flex-col lg:flex-row items-stretch gap-4">
+        {/* ZONE 1: Far-Left Ancient Seven-Color Spirit Gourd Vine Navigation (不周山先天灵根 · 七彩葫芦藤) */}
+        <aside className="hidden lg:flex flex-col items-center justify-center w-[166px] xl:w-[184px] shrink-0">
+          <SpiritGourdVineNav
+            activeTab={wardrobeOpen ? wardrobeTab : null}
+            onSelectTab={handleToggleLeftWardrobeTab}
+          />
+        </aside>
+
+        {/* ZONE 2: Frameless Center-Left Hero Stage (Hero stands freely in 2.5D Celestial Cloud Sea!) */}
+        <section className="relative flex-1 min-h-[380px] lg:min-h-0 flex flex-col items-center justify-center">
+          {/* Unowned Try-On Floating Badge */}
+          {wardrobeOpen && wardrobePreview?.isPreviewingUnowned && (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[90%] truncate px-3.5 py-1 rounded-full bg-amber-500/25 border border-amber-300/70 text-amber-100 text-xs font-bold backdrop-blur-md shadow-[0_0_20px_rgba(251,191,36,0.35)]">
+              ✨ {wardrobePreview.previewLabel ?? '试穿预览中'}
+            </div>
+          )}
+
+          {/* Hero Stage (Gate-roof fly-in & big-to-small pet swoop; 4 Loadout Quick-Jump Pills directly beneath hero!) */}
+          <div
+            ref={heroStageRef}
+            className={`relative flex flex-col items-center justify-center transition-transform duration-500 ${
+              wardrobeOpen ? 'lg:scale-[1.04]' : ''
+            }`}
+          >
+            {/* Main Hero + Mount + Artifact + Pet + WebGL Domain */}
+            <div className="relative z-10 flex items-center justify-center">
               <HeroAuraDisplay
-                skin={skin}
-                weapon={weapon}
-                showWeapon={Boolean(weapon)}
-                artifact={artifact}
-                showArtifact={Boolean(artifact)}
-                sizeClass="h-60 sm:h-68 md:h-72"
-                pet={pet}
-                showPet={Boolean(pet)}
+                skin={displaySkin}
+                weapon={displayWeapon}
+                showWeapon={Boolean(displayWeapon)}
+                artifact={displayArtifact}
+                showArtifact={Boolean(displayArtifact)}
+                domain={displayDomain}
+                sizeClass={
+                  wardrobeOpen
+                    ? 'h-[310px] sm:h-[360px] lg:h-[49vh] xl:h-[53vh] max-h-[480px]'
+                    : 'h-[300px] sm:h-[350px] lg:h-[46vh] xl:h-[50vh] max-h-[460px]'
+                }
+                pet={displayPet}
+                showPet={Boolean(displayPet)}
                 artifactPulseKey={heroShowcase.artifactPulseKey}
                 petOrbitKey={heroShowcase.petOrbitKey}
                 mountFlyInKey={heroShowcase.mountFlyInKey}
                 onArtifactClick={() => heroShowcase.triggerArtifact(true)}
                 onPetClick={() => heroShowcase.triggerPet(true)}
                 onMountClick={() => heroShowcase.triggerMount(true)}
+                flyInOriginViewport={PALACE_GATE_ROOF_ORIGIN}
               />
             </div>
-
-            {/* Full-card WebGL VFX overlay (0 FPS while idle; wakes only during artifact phantom / pet orbit / mount swoop!) */}
-            <HeroCardVfxOverlay
-              event={heroShowcase.vfxEvent}
-              className="absolute inset-0 w-full h-full z-[24]"
-            />
-
-            <div className="relative z-20 w-full rounded-xl bg-slate-950/80 border border-white/10 px-3.5 py-2.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-amber-300 flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5" /> 绝学：{hero.ultimate.name}
-                </div>
-                <span className="text-[11px] text-slate-400 truncate">{hero.ultimate.subtitle}</span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1.5 border-t border-white/10 text-[11px]">
-                <button
-                  onClick={onOpenWardrobe}
-                  className="text-cyan-200 hover:text-cyan-100 cursor-pointer"
-                >
-                  ☁ 御风：
-                  {weapon ? (
-                    <strong>
-                      {weapon.rarity}·{weapon.name}
-                    </strong>
-                  ) : (
-                    <span className="text-slate-400">未御剑（点此挑选）</span>
-                  )}
-                </button>
-                <button
-                  onClick={onOpenWardrobe}
-                  className="text-amber-200 hover:text-amber-100 cursor-pointer"
-                >
-                  ✦ 法宝：
-                  {artifact ? (
-                    <strong>
-                      {artifact.rarity}·{artifact.name}
-                    </strong>
-                  ) : (
-                    <span className="text-slate-400">未悬护</span>
-                  )}
-                </button>
-                <button
-                  onClick={onOpenWardrobe}
-                  className="text-emerald-200 hover:text-emerald-100 cursor-pointer"
-                >
-                  🐾 灵宠：
-                  {pet ? (
-                    <strong>
-                      {pet.rarity}·{pet.name}
-                    </strong>
-                  ) : (
-                    <span className="text-slate-400">未携带</span>
-                  )}
-                </button>
-                <button
-                  onClick={onOpenWardrobe}
-                  className="text-purple-200 hover:text-purple-100 cursor-pointer"
-                >
-                  🌌 领域：
-                  {activeDomain ? (
-                    <strong style={{ color: activeDomain.color }}>
-                      {activeDomain.name}
-                    </strong>
-                  ) : (
-                    <span className="text-slate-400">未开启</span>
-                  )}
-                </button>
-              </div>
-            </div>
           </div>
+
+          {/* Directly Under Hero Feet: 4 Loadout Quick-Jump Pills (Replaced Taiji Disc!) */}
+          <div className="relative z-20 mt-4 sm:mt-5 flex flex-wrap lg:flex-nowrap items-center justify-center gap-1.5 max-w-full whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => openInlineWardrobe('weapons')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-cyan-100 transition cursor-pointer shadow-lg ${
+                wardrobeOpen && wardrobeTab === 'weapons'
+                  ? 'bg-cyan-500/25 border-cyan-300 ring-1 ring-cyan-300/60'
+                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-cyan-300/38 hover:border-cyan-300/80'
+              }`}
+            >
+              <span>☁ 御风</span>
+              <strong className="text-white max-w-[84px] truncate">
+                {displayWeapon ? displayWeapon.name : '未御剑'}
+              </strong>
+            </button>
+            <button
+              type="button"
+              onClick={() => openInlineWardrobe('artifacts')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-amber-100 transition cursor-pointer shadow-lg ${
+                wardrobeOpen && wardrobeTab === 'artifacts'
+                  ? 'bg-amber-500/25 border-amber-300 ring-1 ring-amber-300/60'
+                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-amber-300/38 hover:border-amber-300/80'
+              }`}
+            >
+              <span>✦ 法宝</span>
+              <strong className="text-white max-w-[84px] truncate">
+                {displayArtifact ? displayArtifact.name : '未悬护'}
+              </strong>
+            </button>
+            <button
+              type="button"
+              onClick={() => openInlineWardrobe('pets')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-emerald-100 transition cursor-pointer shadow-lg ${
+                wardrobeOpen && wardrobeTab === 'pets'
+                  ? 'bg-emerald-500/25 border-emerald-300 ring-1 ring-emerald-300/60'
+                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-emerald-300/38 hover:border-emerald-300/80'
+              }`}
+            >
+              <span>🐾 灵宠</span>
+              <strong className="text-white max-w-[72px] truncate">
+                {displayPet ? displayPet.name : '未携带'}
+              </strong>
+            </button>
+            <button
+              type="button"
+              onClick={() => openInlineWardrobe('domains')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-purple-100 transition cursor-pointer shadow-lg ${
+                wardrobeOpen && wardrobeTab === 'domains'
+                  ? 'bg-purple-500/25 border-purple-300 ring-1 ring-purple-300/60'
+                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-purple-300/38 hover:border-purple-300/80'
+              }`}
+            >
+              <span>🌌 领域</span>
+              <strong
+                className="max-w-[84px] truncate"
+                style={{ color: displayDomain ? displayDomain.color : '#94a3b8' }}
+              >
+                {displayDomain ? displayDomain.name : '未开启'}
+              </strong>
+            </button>
+          </div>
+
+          {/* Directly Under Hero Loadout Pills: Compact Single-Row Stats Micro-Bar (Moved from Bottom-Right!) */}
+          {!wardrobeOpen && (
+            <div className="relative z-20 mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3.5 py-1 rounded-full bg-[#071424]/68 backdrop-blur-md border border-amber-200/22 text-[11px] text-slate-200 shadow-lg">
+              <span>
+                战绩{' '}
+                <strong className="font-mono text-amber-200">
+                  {curSubjBattleStats.wins}胜/{curSubjBattleStats.matches}场
+                </strong>
+                <span className="text-rose-300 font-mono ml-1.5">
+                  {curSubjBattleStats.bestCombo}连击
+                </span>
+              </span>
+              <span className="text-amber-200/25">|</span>
+              <span>
+                同屏 <strong className="font-mono text-fuchsia-200">{curSubjLocalPvp.matches}局</strong>
+                <span className="text-slate-400 font-mono ml-1">
+                  ({curSubjLocalPvp.p1Wins}:{curSubjLocalPvp.p2Wins})
+                </span>
+              </span>
+              <span className="text-amber-200/25">|</span>
+              {isEnglish ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenRetreat();
+                  }}
+                  className="hover:text-amber-200 transition cursor-pointer"
+                >
+                  副本{' '}
+                  <strong className="font-mono text-emerald-300">
+                    已通 {totalRetreatClearedLayers} 层
+                  </strong>
+                  <span className="text-amber-200/90 font-mono ml-1">
+                    ({totalRetreatCompletedBooks}/{RETREAT_BOOKS.length}卷)
+                  </span>
+                </button>
+              ) : (
+                <span>
+                  错题{' '}
+                  <strong className="font-mono text-emerald-300">已斩 {masteredSubjectWrongCount}</strong>
+                  <span className="text-rose-300 font-mono ml-1.5">
+                    待斩 {activeSubjectWrongCount}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
         </section>
 
-        {/* RIGHT COLUMN (7 cols) */}
-        <section className="lg:col-span-7 flex flex-col gap-4">
-          {/* 1. Subject & Scroll Selector (English + Primary Math) */}
-          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
-                  {selectedSubject === 'math' ? (
-                    <Calculator className="w-5 h-5 text-amber-400" />
-                  ) : (
-                    <BookOpen className="w-5 h-5 text-cyan-400" />
-                  )}
-                  第一步 · 选择学科与题卷
-                </h2>
-                <div className="flex items-center gap-1 p-0.5 rounded-xl bg-slate-900 border border-slate-700/80">
-                  <button
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedSubject('english');
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      selectedSubject === 'english'
-                        ? 'bg-cyan-400 text-slate-950 shadow'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    英语单词
-                  </button>
-                  <button
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedSubject('math');
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      selectedSubject === 'math'
-                        ? 'bg-amber-400 text-slate-950 shadow'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    小学数学
-                  </button>
-                </div>
-              </div>
+        {/* ZONE 3: Right Interactive Zone (Dragon Orbs + Borderless Scenic Dioramas OR Inline Wardrobe) */}
+        <section className="w-full lg:w-[46%] xl:w-[44%] shrink-0 flex flex-col justify-center gap-2 min-h-0">
 
-              <div className="flex items-center gap-2">
-                {selectedSubject === 'english' && currentBookUnits > 0 && (
-                  <select
-                    value={selectedUnit}
-                    onChange={(e) => setSelectedUnit(Number(e.target.value))}
-                    className="text-xs rounded-lg bg-slate-900 border border-cyan-400/40 px-2.5 py-1.5 text-cyan-200 font-medium outline-none cursor-pointer"
-                  >
-                    <option value={0}>全卷随机（共 {currentBookUnits} 单元）</option>
-                    {Array.from({ length: currentBookUnits }, (_, i) => i + 1).map((u) => (
-                      <option key={u} value={u}>
-                        第 {u} 单元（50 词精练）
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {selectedSubject === 'math' && (
-                  <span className="text-[11px] text-amber-300/90 font-medium">
-                    动态智能出题 · 无限题库
-                  </span>
-                )}
+          {wardrobeOpen ? (
+            <div className="relative flex-1 min-h-[460px] lg:min-h-0 h-full">
+              <div className="lg:absolute lg:inset-0 flex flex-col">
+                <InlineWardrobePanel
+                  activeTab={wardrobeTab}
+                  onTabChange={setWardrobeTab}
+                  onPreviewChange={setWardrobePreview}
+                  onTriggerVfx={handleWardrobeTriggerVfx}
+                  onClose={closeInlineWardrobe}
+                  hideDesktopTabs
+                />
               </div>
             </div>
+          ) : (
+            <div className="flex flex-col gap-1 py-0.5 lg:pr-1">
+              {/* 0. Minimalist Floating Zhulong & Dual Dragon Spirit Orbs Switcher (英语 / 数学) */}
+              <ZhulongSubjectSwitcher
+                selectedSubject={selectedSubject}
+                onSelectSubject={setSelectedSubject}
+              />
 
-            {selectedSubject === 'english' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {VOCAB_BOOKS.map((book) => {
-                  const active = selectedBook === book.id;
-                  const fullCount = manifest?.books?.[book.id]?.count ?? book.words.length;
-                  return (
-                    <button
-                      key={book.id}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setSelectedBook(book.id);
-                      }}
-                      className={`relative rounded-xl border-2 p-3 text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-slate-900/95 border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.22)]'
-                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-gradient-to-r ${book.color} text-slate-950`}
-                        >
-                          {book.tag}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-cyan-300">
-                          {fullCount} 词
-                        </span>
-                      </div>
-                      <div className="font-serif-sc font-bold text-sm text-white">{book.name}</div>
-                      <div className="text-[11px] text-amber-300/90 mt-1 font-medium">
-                        {book.difficulty}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {MATH_GRADES.map((grade) => {
-                  const active = selectedMathGrade === grade.id;
-                  return (
-                    <button
-                      key={grade.id}
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setSelectedMathGrade(grade.id);
-                      }}
-                      className={`relative rounded-xl border-2 p-3 text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-slate-900/95 border-amber-400 shadow-[0_0_24px_rgba(251,191,36,0.24)]'
-                          : 'bg-slate-900/60 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-gradient-to-r ${grade.color} text-slate-950`}
-                        >
-                          {grade.tag}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-amber-300">
-                          速算卷
-                        </span>
-                      </div>
-                      <div className="font-serif-sc font-bold text-sm text-white">{grade.name}</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                        {grade.topics}
-                      </div>
-                      <div className="text-[11px] text-amber-300/90 mt-1 font-medium">
-                        {grade.difficulty}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Question Preference Selector */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-              <span className="text-xs text-slate-300 flex items-center gap-1.5 font-medium">
-                <Keyboard className="w-4 h-4 text-amber-300" /> 出题流派：
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  [
-                    {
-                      id: 'execute_spell',
-                      label: selectedSubject === 'math' ? '⚔ 心算斩杀（推荐）' : '⚔ 拼写斩杀（推荐）',
-                      tip:
-                        selectedSubject === 'math'
-                          ? '平时为四选一速算；当BOSS血量≤35%、真气满100%或每第4回合时触发心算输入斩杀（1.55x破防暴击、时限+5秒）'
-                          : '平时为四选一（英译中/中译英/听音辨词）；当BOSS血量≤35%、真气满100%或每第4回合时触发单词拼写斩杀（1.55x破防暴击、时限+5秒）',
-                    },
-                    {
-                      id: 'choice_only',
-                      label: '标准四选一',
-                      tip: '全程均为四选一选择题，不会出现拼写/输入斩杀题，节奏最快',
-                    },
-                    {
-                      id: 'pure_spell',
-                      label: selectedSubject === 'math' ? '纯心算输入' : '纯拼写历练',
-                      tip:
-                        selectedSubject === 'math'
-                          ? '每回合均为手输得数的心算斩杀题（每题限时+5秒，答对即触发1.55x破防暴击）'
-                          : '每回合均为单词拼写斩杀题（每题限时+5秒，答对即触发1.55x破防暴击，强效练拼写）',
-                    },
-                  ] as Array<{ id: QuestionPreference; label: string; tip: string }>
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    title={item.tip}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setQuestionPreference(item.id);
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                      questionPreference === item.id
-                        ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+              {/* 1-3. Borderless Transparent Floating Xianxia Scenic Diorama Portals */}
+              <LobbyScenicPortalGrid
+                selectedSubject={selectedSubject}
+                activeCurrentStage={activeCurrentStage}
+                activeTotalStages={activeTotalStages}
+                activeClearedStages={activeClearedStages}
+                stageProgressPct={stageProgressPct}
+                campaignSubtitle={
+                  isEnglish
+                    ? englishFrontierCp
+                      ? englishFrontierCp.retryWrongWords?.length
+                        ? `第 ${englishCurrentStage} 关待清错题剩 ${englishFrontierCp.retryWrongWords.length} 题，清剿后开启渡劫`
+                        : `已存进度 ${englishFrontierCp.resumeIndex + 1}/${englishFrontierCp.totalWords}「${englishFrontierCp.failedWord}」，点击续战`
+                      : '小学 1–35 → 初中 36–98 → 高中 99–228 单轨顺延闯关'
+                    : mathFrontierCp
+                      ? mathFrontierCp.retryMathQuestions?.length
+                        ? `第 ${mathCurrentStage} 关待清错题剩 ${mathFrontierCp.retryMathQuestions.length} 题`
+                        : `已存进度 ${mathFrontierCp.resumeIndex + 1}/${mathFrontierCp.totalQuestions} 题，点击续战`
+                      : '低段 1–10 → 中段 11–20 → 高段 21–30 顺延进阶'
+                }
+                tribulationPendingStage={curTrib.pendingStage}
+                canAttemptTribulation={canAttemptTribulation(selectedSubject)}
+                tribulationFailCount={curTrib.failCount}
+                tribulationCooldownUntil={curTrib.cooldownUntil}
+                pendingSubjectWrongCount={activeSubjectWrongCount}
+                totalWrongCount={wrongCount}
+                totalRetreatClearedLayers={totalRetreatClearedLayers}
+                totalRetreatCompletedBooks={totalRetreatCompletedBooks}
+                localPvpMatches={curSubjLocalPvp.matches}
+                onStartCampaign={() => onStartBattle('ai')}
+                onStartTribulation={() => onStartBattle('tribulation')}
+                onOpenRetreat={onOpenRetreat}
+                onOpenWrongWords={onOpenWrongWords}
+                onOpenOnlinePk={onOpenOnlinePk}
+                onOpenLocalPvpSetup={onOpenLocalPvpSetup}
+              />
             </div>
-          </div>
-
-          {/* 2. Arena Selector */}
-          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4">
-            <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2 mb-2.5">
-              <Sparkles className="w-5 h-5 text-amber-400" /> 第二步 · 选择演武秘境
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {ARENAS.map((a) => {
-                const active = selectedArena === a.id;
-                return (
-                  <button
-                    key={a.id}
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedArena(a.id);
-                    }}
-                    className={`group relative h-20 rounded-xl overflow-hidden border-2 text-left transition cursor-pointer ${
-                      active
-                        ? 'border-amber-400 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
-                        : 'border-slate-800 hover:border-slate-500'
-                    }`}
-                  >
-                    <img
-                      src={a.imageUrl}
-                      alt={a.name}
-                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
-                    <div className="relative z-10 h-full p-2 flex flex-col justify-end">
-                      <div className="font-serif-sc font-bold text-sm text-white">{a.name}</div>
-                      <div className="text-[10px] text-slate-300 truncate">{a.subtitle}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3. Battle Launchers (AI + Online Room PK + Local 2P) */}
-          <div className="rounded-2xl bg-slate-950/90 border border-slate-700/70 p-4 flex-1 flex flex-col justify-between gap-3">
-            <h2 className="font-serif-sc text-base md:text-lg font-bold text-white flex items-center gap-2">
-              <Flame className="w-5 h-5 text-rose-400" /> 第三步 · 拔剑论道
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Single Player AI Duel / English Unit Campaign */}
-              <button
-                onClick={() => {
-                  soundEngine.playSlash(false);
-                  onStartBattle('ai');
-                }}
-                className="rounded-2xl p-4 bg-gradient-to-br from-cyan-500 via-blue-600 to-indigo-700 hover:brightness-110 text-left shadow-lg transition cursor-pointer flex flex-col justify-between overflow-hidden min-w-0"
-              >
-                <div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold mb-1.5 whitespace-nowrap">
-                    <Swords className="w-3 h-3 shrink-0" />
-                    山海经邪魔 BOSS · 升级唯一途径
-                  </span>
-                  <div className="font-calligraphy text-2xl text-white tracking-wider">
-                    单人问道闯关
-                  </div>
-                  {selectedSubject === 'english' ? (
-                    (() => {
-                      const prog = englishCampaign?.[selectedBook] ?? {
-                        unlockedUnit: 1,
-                        clearedUnits: [],
-                        checkpoints: {},
-                      };
-                      const cp = prog.checkpoints[prog.unlockedUnit];
-                      return (
-                        <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
-                          {cp
-                            ? cp.retryWrongWords?.length
-                              ? `第 ${prog.unlockedUnit} 关（待清错题剩 ${cp.retryWrongWords.length} 题），清剿后通关解锁应劫！`
-                              : `第 ${prog.unlockedUnit} 关（${cp.isManualExit ? '已存进度' : '断点'} ${cp.resumeIndex + 1}/${cp.totalWords}「${cp.failedWord}」），下次继续闯关！`
-                            : `迎战山海经邪魔 BOSS！已解锁第 ${prog.unlockedUnit} 关，每通关 1 单元解锁 1 次应劫。`}
-                        </p>
-                      );
-                    })()
-                  ) : (
-                    (() => {
-                      const mProg = mathCampaign?.[selectedMathGrade] ?? {
-                        unlockedStage: 1,
-                        clearedStages: [],
-                      };
-                      const mCp =
-                        mProg.checkpoint && mProg.checkpoint.stage === mProg.unlockedStage
-                          ? mProg.checkpoint
-                          : null;
-                      return (
-                        <p className="text-[11px] text-cyan-100/90 mt-1 leading-relaxed">
-                          {mCp
-                            ? mCp.retryMathQuestions?.length
-                              ? `第 ${mProg.unlockedStage} 关（待清错题剩 ${mCp.retryMathQuestions.length} 题），继续进入自动清剿错题！`
-                              : `第 ${mProg.unlockedStage} 关（已存进度 ${mCp.resumeIndex + 1}/${mCp.totalQuestions} 题），下次进入自动继续！`
-                            : `当前第 ${mProg.unlockedStage} 关（15题 · 错4题失败），斩杀山海经 BOSS 获灵石并解锁应劫！`}
-                        </p>
-                      );
-                    })()
-                  )}
-                </div>
-                <div className="mt-3 text-xs font-extrabold text-white/95">
-                  {selectedSubject === 'english'
-                    ? '选择关卡出剑 →'
-                    : mathCampaign?.[selectedMathGrade]?.checkpoint?.stage ===
-                        (mathCampaign?.[selectedMathGrade]?.unlockedStage ?? 1)
-                      ? '继续上次进度 →'
-                      : '迎战邪魔 BOSS →'}
-                </div>
-              </button>
-
-              {/* Online Room Invite PK */}
-              <button
-                onClick={() => {
-                  soundEngine.playSlash(true);
-                  onOpenOnlinePk();
-                }}
-                className="rounded-2xl p-4 bg-gradient-to-br from-amber-500 via-orange-600 to-rose-600 hover:brightness-110 text-left shadow-[0_10px_28px_rgba(249,115,22,0.28)] transition cursor-pointer flex flex-col justify-between overflow-hidden min-w-0"
-              >
-                <div>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/30 text-amber-100 text-[10px] font-bold mb-1.5 whitespace-nowrap">
-                    <Globe className="w-3 h-3 shrink-0" /> 联机真人 PK
-                  </span>
-                  <div className="font-calligraphy text-2xl text-white tracking-wider">
-                    好友房间约战
-                  </div>
-                  <p className="text-[11px] text-amber-50/95 mt-1 leading-relaxed">
-                    发房间邀请码或链接邀好友在线 PK，也支持随机匹配！
-                  </p>
-                </div>
-                <div className="mt-3 text-xs font-extrabold text-white">进入联机厅 →</div>
-              </button>
-
-              {/* Local 2P Split PK with Question Count Selector (Clean Non-Overflow Layout!) */}
-              <div className="rounded-2xl p-4 bg-gradient-to-br from-purple-700/90 via-fuchsia-800/80 to-slate-900 border border-purple-400/40 flex flex-col justify-between overflow-hidden min-w-0">
-                <div className="min-w-0">
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-purple-100 text-[10px] font-bold mb-1.5 whitespace-nowrap">
-                    <Users className="w-3 h-3 shrink-0" /> 极速同屏
-                  </span>
-                  <div className="font-calligraphy text-2xl text-white tracking-wider">
-                    同屏双雄论剑
-                  </div>
-                  <p className="text-[10px] text-purple-100/85 mt-1 leading-snug">
-                    独立随机零等待 · 6连击爆2x大招！左(ASDF) vs 右(JKL;) · 对手随机门派
-                  </p>
-                  <div className="mt-2">
-                    <select
-                      value={pvpQuestionCount}
-                      onChange={(e) => setPvpQuestionCount(Number(e.target.value) as PvpQuestionCount)}
-                      title="选择本局题量（自动分配血量）"
-                      className="w-full min-w-0 truncate text-[10px] rounded-lg bg-slate-950/85 border border-amber-300/40 px-2 py-1 text-amber-200 font-bold outline-none cursor-pointer"
-                    >
-                      <option value={10}>10题(200血)</option>
-                      <option value={15}>15题(300血)</option>
-                      <option value={20}>20题(400血)</option>
-                      <option value={30}>30题(600血)</option>
-                    </select>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    soundEngine.playSlash(true);
-                    onStartBattle('local_pvp');
-                  }}
-                  className="mt-2.5 w-full py-1.5 rounded-xl bg-white/95 hover:bg-white text-purple-800 font-extrabold text-xs transition cursor-pointer"
-                >
-                  开启 {pvpQuestionCount} 题极速 PK →
-                </button>
-              </div>
-            </div>
-
-            {/* 应劫而升 (Tribulation Breakthrough Bar — isolated cooldown ticker) */}
-            <TribulationBreakthroughBar
-              isMaxRealm={isMaxRealm}
-              realm={realm}
-              nextRealm={nextRealm}
-              canAttempt={canAttemptNow}
-              tribulationFailCount={tribulationFailCount}
-              tribulationCooldownUntil={tribulationCooldownUntil}
-              pendingWrongCount={pendingWrongCount}
-              onStartTribulation={() => onStartBattle('tribulation')}
-            />
-          </div>
+          )}
         </section>
       </main>
-
-      {/* BOTTOM REALM ROADMAP: Transparent Glass Conduit Pipe + Flowing Liquid Gold + Sliding Boundary Window */}
-      <footer className="relative z-10 px-4 md:px-8 pb-4 pt-1">
-        <div className="max-w-7xl mx-auto rounded-2xl bg-slate-950/80 border border-amber-400/25 px-3.5 py-2 shadow-xl">
-          <RealmConduitBar realmIndex={realmIndex} />
-        </div>
-      </footer>
     </div>
   );
 };

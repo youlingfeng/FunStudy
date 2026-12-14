@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { getRealmByIndex } from '../data/realms';
+import { getEnglishTotalStages, MATH_TOTAL_STAGES } from '../data/stageProgress';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import type {
@@ -669,7 +669,7 @@ export const AdminSectPanel: React.FC<AdminSectPanelProps> = ({ authToken, onToa
                               )}
                             </div>
                             <div className="text-[11px] text-slate-400 mt-0.5">
-                              堂口：{m.departmentName} · {getRealmByIndex(m.realmIndex).fullName}
+                              堂口：{m.departmentName} · 英语 {m.englishClearedCount ?? 0}/{getEnglishTotalStages()}关 · 数学 {m.mathClearedCount ?? 0}/{MATH_TOTAL_STAGES}关
                             </div>
                           </div>
                           {m.role !== 'master' && (

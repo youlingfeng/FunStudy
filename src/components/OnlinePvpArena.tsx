@@ -20,12 +20,14 @@ import {
 } from 'lucide-react';
 import { getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
-import { ARENAS, getRealmByIndex } from '../data/realms';
+import { ARENAS } from '../data/realms';
+import { pickRandomArenaId } from '../data/stageProgress';
 import { getSkinById } from '../data/skins';
 import { getArtifactById, getSpiritWeaponById, getWeaponById } from '../data/weapons';
 import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { RoundTimerDisplay } from './RoundTimerDisplay';
+import { ALL_CORE_BOOK_IDS, isK12BookId } from '../data/vocab';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
 import type {
@@ -47,9 +49,14 @@ type OnlineQuestionCount = 10 | 15 | 20 | 30;
 const ONLINE_QUESTION_COUNTS: OnlineQuestionCount[] = [10, 15, 20, 30];
 
 const BOOK_UNIT_META: Record<CoreBookId, { label: string; short: string; units: number }> = {
-  primary: { label: '小学英语', short: '小学', units: 14 },
-  middle: { label: '初中英语', short: '初中', units: 39 },
-  high: { label: '高中英语', short: '高中', units: 74 },
+  primary: { label: '小学英语', short: '小学', units: 35 },
+  middle: { label: '初中英语', short: '初中', units: 63 },
+  high: { label: '高中英语', short: '高中', units: 130 },
+  cet4: { label: '四级英语', short: '四级', units: 53 },
+  cet6: { label: '六级英语', short: '六级', units: 59 },
+  kaoyan: { label: '考研英语', short: '考研', units: 96 },
+  ielts: { label: '雅思英语', short: '雅思', units: 72 },
+  toefl: { label: '托福英语', short: '托福', units: 86 },
 };
 
 const MATH_GRADE_META: Record<MathGradeId, { label: string; desc: string }> = {
@@ -114,6 +121,7 @@ interface OnlineStrikeAction {
 
 interface OnlinePvpArenaProps {
   initialRoomCode?: string;
+  initialSubject?: SubjectId;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
 }
@@ -123,6 +131,7 @@ const P1_NUM_KEYS = ['1', '2', '3', '4'];
 
 export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   initialRoomCode = '',
+  initialSubject = 'english',
   onExit,
   onFinish,
 }) => {
@@ -133,6 +142,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     selectedMathGrade,
     selectedArena,
     englishCampaign,
+    retreatProgress,
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
@@ -150,6 +160,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
       selectedMathGrade: s.selectedMathGrade,
       selectedArena: s.selectedArena,
       englishCampaign: s.englishCampaign,
+      retreatProgress: s.retreatProgress,
       equippedCharacterId: s.equippedCharacterId,
       equippedSkins: s.equippedSkins,
       equippedWeaponId: s.equippedWeaponId,
@@ -163,7 +174,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   );
 
   // Sequential progressive Online PK Rule Selector: 1. Subject -> 2. Level -> 3. Unit (English) -> 4. Question Count
-  const [ruleSubject, setRuleSubject] = useState<SubjectId | null>(null);
+  const [ruleSubject, setRuleSubject] = useState<SubjectId | null>(initialSubject);
   const [ruleBook, setRuleBook] = useState<CoreBookId | null>(null);
   const [ruleMathGrade, setRuleMathGrade] = useState<MathGradeId | null>(null);
   const [ruleUnitScope, setRuleUnitScope] = useState<UnitScope | null>(null);
@@ -187,7 +198,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const handleSelectRuleBook = (nextBook: CoreBookId) => {
     setRuleBook(nextBook);
     const maxU = BOOK_UNIT_META[nextBook].units;
-    const unlocked = englishCampaign[nextBook]?.unlockedUnit ?? 1;
+    const unlocked = isK12BookId(nextBook)
+      ? (englishCampaign[nextBook]?.unlockedUnit ?? 1)
+      : (retreatProgress?.[nextBook]?.full?.unlockedUnit ?? 1);
     setRuleMaxUnit(Math.max(1, Math.min(maxU, unlocked)));
     setRuleUnitScope(null);
     setRuleQuestionCount(null);
@@ -595,7 +608,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
           wrongWordsThisMatch: myStats.wrongWords,
           wrongReviewsThisMatch: wrongReviewsRef.current,
           opponentName: opp?.displayName ?? '在线道友',
-          opponentRealm: getRealmByIndex(opp?.realmIndex ?? 0).fullName,
+          opponentRealm: room?.subjectId === 'math' ? '小学数学' : '英语词道',
         });
       }
     );
@@ -636,7 +649,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
         unitScope: ruleUnitScope ?? 'cumulative',
         maxUnit: ruleMaxUnit,
         questionCount: ruleQuestionCount ?? 10,
-        arenaId: selectedArena,
+        arenaId: pickRandomArenaId(),
         player: myPlayerPayload(),
       },
       (res: { ok: boolean; roomCode?: string; seat?: 'p1' | 'p2'; room?: SerializedRoom; error?: string }) => {
@@ -692,7 +705,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
         unitScope: ruleUnitScope ?? 'cumulative',
         maxUnit: ruleMaxUnit,
         questionCount: ruleQuestionCount ?? 10,
-        arenaId: selectedArena,
+        arenaId: pickRandomArenaId(),
         player: myPlayerPayload(),
       },
       (res: { ok: boolean; matched?: boolean; ruleLabel?: string }) => {
@@ -931,21 +944,21 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                         <span className="text-xs font-bold text-slate-200">选择级别</span>
                       </div>
                       {ruleSubject === 'english' ? (
-                        <div className="grid grid-cols-3 gap-2 flex-1">
-                          {(['primary', 'middle', 'high'] as CoreBookId[]).map((bId) => (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+                          {ALL_CORE_BOOK_IDS.map((bId) => (
                             <button
                               key={bId}
                               type="button"
                               onClick={() => handleSelectRuleBook(bId)}
-                              className={`py-2 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition cursor-pointer whitespace-nowrap ${
+                              className={`py-2 px-2 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
                                 ruleBook === bId
                                   ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm shadow-amber-500/20'
                                   : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
                               }`}
                             >
-                              {BOOK_UNIT_META[bId].short}英语
-                              <span className="text-[11px] opacity-75 ml-1">
-                                ({BOOK_UNIT_META[bId].units}单元)
+                              {BOOK_UNIT_META[bId].short}
+                              <span className="text-[10px] opacity-75 ml-1">
+                                ({BOOK_UNIT_META[bId].units}u)
                               </span>
                             </button>
                           ))}
@@ -1229,12 +1242,11 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const myWeapon = getSpiritWeaponById(me.weaponId) ?? getWeaponById(me.weaponId);
   const myArtifact = getArtifactById(me.artifactId);
   const myPet = getPetById(me.petId);
-  const myRealm = getRealmByIndex(me.realmIndex);
   const oppSkin = getSkinById(opp.skinId);
   const oppWeapon = getSpiritWeaponById(opp.weaponId) ?? getWeaponById(opp.weaponId);
   const oppArtifact = getArtifactById(opp.artifactId);
   const oppPet = getPetById(opp.petId);
-  const oppRealm = getRealmByIndex(opp.realmIndex);
+  const onlineSubjectTag = room.subjectId === 'math' ? '数学论剑' : '词道论剑';
 
   const myHpPct = Math.max(0, Math.min(100, (me.hp / me.maxHp) * 100));
   const oppHpPct = Math.max(0, Math.min(100, (opp.hp / opp.maxHp) * 100));
@@ -1249,9 +1261,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r ${myRealm.badgeGradient} text-slate-950 shrink-0`}
+                  className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r from-cyan-400 to-sky-300 text-slate-950 shrink-0"
                 >
-                  {myRealm.fullName}
+                  {onlineSubjectTag}
                 </span>
                 <span className="font-serif-sc font-bold text-sm md:text-base truncate text-white">
                   {me.displayName} (我)
@@ -1340,9 +1352,9 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
                   {opp.displayName}
                 </span>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r ${oppRealm.badgeGradient} text-slate-950 shrink-0`}
+                  className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r from-rose-400 to-orange-300 text-slate-950 shrink-0"
                 >
-                  {oppRealm.fullName}
+                  {onlineSubjectTag}
                 </span>
               </div>
             </div>

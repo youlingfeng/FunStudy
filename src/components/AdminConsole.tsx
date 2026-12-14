@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { getRealmByIndex, REALM_STAGES } from '../data/realms';
+import { getEnglishTotalStages, MATH_TOTAL_STAGES } from '../data/stageProgress';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
@@ -44,7 +44,8 @@ interface EditDraft {
   playerName: string;
   spiritStones: string;
   gachaTickets: string;
-  realmIndex: number;
+  englishUnlockedStage: string;
+  mathUnlockedStage: string;
   pendingTribulations: number;
   clearTribulationCooldown: boolean;
   status: UserAccountStatus;
@@ -181,7 +182,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
       playerName: u.playerName,
       spiritStones: String(u.spiritStones),
       gachaTickets: String(u.gachaTickets ?? 0),
-      realmIndex: u.realmIndex,
+      englishUnlockedStage: String(u.englishUnlockedStage ?? 1),
+      mathUnlockedStage: String(u.mathUnlockedStage ?? 1),
       pendingTribulations: u.pendingTribulations > 0 ? 1 : 0,
       clearTribulationCooldown: false,
       status: u.status,
@@ -281,11 +283,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
     }
     const isProtected = editingUser.isCoreAdmin || editingUser.id === authUser?.id;
     const ticketsNum = Math.max(0, Math.min(99999, Math.floor(Number(editDraft.gachaTickets) || 0)));
+    const engStageNum = Math.max(1, Math.min(getEnglishTotalStages(), Math.floor(Number(editDraft.englishUnlockedStage) || 1)));
+    const mathStageNum = Math.max(1, Math.min(MATH_TOTAL_STAGES, Math.floor(Number(editDraft.mathUnlockedStage) || 1)));
     const payload: AdminUpdateUserPayload = {
       playerName: editDraft.playerName.trim(),
       spiritStones: stonesNum,
       gachaTickets: ticketsNum,
-      realmIndex: editDraft.realmIndex,
+      englishUnlockedStage: engStageNum,
+      mathUnlockedStage: mathStageNum,
       pendingTribulations: editDraft.pendingTribulations,
       clearTribulationCooldown: editDraft.clearTribulationCooldown,
     };
@@ -637,7 +642,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                   <tr className="border-b border-slate-800 bg-slate-950/80 text-[11px] uppercase tracking-wider text-slate-400">
                     <th className="py-3 px-4 font-bold">账号 / 道号</th>
                     <th className="py-3 px-3 font-bold">状态</th>
-                    <th className="py-3 px-3 font-bold">修为境界</th>
+                    <th className="py-3 px-3 font-bold">双学科闯关进度</th>
                     <th className="py-3 px-3 font-bold">灵石</th>
                     <th className="py-3 px-3 font-bold">战绩 / 邀请</th>
                     <th className="py-3 px-3 font-bold">最近活跃</th>
@@ -646,7 +651,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 text-sm">
                   {filteredUsers.map((u) => {
-                    const realm = getRealmByIndex(u.realmIndex);
                     const isProtected = u.isCoreAdmin || u.id === authUser.id;
                     const isBusy = busyUserId === u.id;
                     const cooldownActive = Boolean(
@@ -691,13 +695,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                         </td>
 
                         <td className="py-3.5 px-3">
-                          <div className="font-semibold text-cyan-200 text-xs sm:text-sm">
-                            {realm.fullName}
+                          <div className="font-mono font-semibold text-cyan-200 text-xs">
+                            英：第 {u.englishUnlockedStage ?? 1}/{getEnglishTotalStages()} 关（通 {u.englishClearedCount ?? 0}）
+                          </div>
+                          <div className="font-mono font-semibold text-amber-200 text-xs mt-0.5">
+                            数：第 {u.mathUnlockedStage ?? 1}/{MATH_TOTAL_STAGES} 关（通 {u.mathClearedCount ?? 0}）
                           </div>
                           <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
-                            <span>#{u.realmIndex}</span>
                             {u.pendingTribulations > 0 && (
-                              <span className="text-amber-300">· 可应劫</span>
+                              <span className="text-amber-300">· 待渡劫</span>
                             )}
                             {cooldownActive && <span className="text-rose-300">· 天劫冷却中</span>}
                           </div>
@@ -890,24 +896,38 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({ onBack }) => {
                 />
               </div>
 
-              {/* 境界 */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  当前修为境界
-                </label>
-                <select
-                  value={editDraft.realmIndex}
-                  onChange={(e) =>
-                    setEditDraft({ ...editDraft, realmIndex: Number(e.target.value) })
-                  }
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-cyan-100"
-                >
-                  {REALM_STAGES.map((stage) => (
-                    <option key={stage.index} value={stage.index}>
-                      #{stage.index} · {stage.fullName}
-                    </option>
-                  ))}
-                </select>
+              {/* 双学科闯关进度 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-cyan-200 mb-1.5">
+                    英语当前解锁关（1 ~ {getEnglishTotalStages()}）
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={getEnglishTotalStages()}
+                    value={editDraft.englishUnlockedStage}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, englishUnlockedStage: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 outline-none text-sm text-cyan-100 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-amber-200 mb-1.5">
+                    小学数学当前解锁关（1 ~ {MATH_TOTAL_STAGES}）
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={MATH_TOTAL_STAGES}
+                    value={editDraft.mathUnlockedStage}
+                    onChange={(e) =>
+                      setEditDraft({ ...editDraft, mathUnlockedStage: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 outline-none text-sm text-amber-100 font-mono font-bold"
+                  />
+                </div>
               </div>
 
               {/* 应劫设置 */}

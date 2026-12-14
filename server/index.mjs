@@ -186,27 +186,93 @@ function defaultProfile(username) {
   };
 }
 
-// ===== VOCABULARY LOADER FOR SERVER-AUTHORITATIVE ONLINE PK =====
-const vocabPools = { primary: [], middle: [], high: [] };
-const vocabMaxUnits = { primary: 14, middle: 39, high: 74 };
-for (const bookId of ['primary', 'middle', 'high']) {
-  const filePath = path.join(VOCAB_DIR, `${bookId}.json`);
-  if (fs.existsSync(filePath)) {
-    try {
-      vocabPools[bookId] = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      const maxU = vocabPools[bookId].reduce((acc, w) => Math.max(acc, Number(w.unit) || 1), 1);
+// ===== VOCABULARY LOADER FOR SERVER-AUTHORITATIVE ONLINE PK & SECT TASKS =====
+const ALL_BOOK_IDS = ['primary', 'middle', 'high', 'cet4', 'cet6', 'kaoyan', 'ielts', 'toefl'];
+const vocabPools = Object.fromEntries(ALL_BOOK_IDS.map((id) => [id, []]));
+const vocabMaxUnits = {
+  primary: 34,
+  middle: 62,
+  high: 131,
+  cet4: 53,
+  cet6: 59,
+  kaoyan: 96,
+  ielts: 72,
+  toefl: 86,
+};
+
+const masterPath = path.join(VOCAB_DIR, 'master.json');
+const indexPath = path.join(VOCAB_DIR, 'book_index.json');
+if (fs.existsSync(masterPath) && fs.existsSync(indexPath)) {
+  try {
+    const masterList = JSON.parse(fs.readFileSync(masterPath, 'utf8'));
+    const bookIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    const masterMap = new Map(masterList.map((entry) => [entry.id, entry]));
+    for (const bookId of ALL_BOOK_IDS) {
+      const idList = Array.isArray(bookIndex[bookId]?.full) ? bookIndex[bookId].full : [];
+      const sections = Array.isArray(bookIndex[bookId]?.sections) ? bookIndex[bookId].sections : null;
+      const resolveUnit = (idx) => {
+        if (sections && sections.length > 0) {
+          for (const sec of sections) {
+            if (idx >= sec.startIdx && idx < sec.endIdx) {
+              return sec.startUnit + Math.floor((idx - sec.startIdx) / 50);
+            }
+          }
+        }
+        return Math.floor(idx / 50) + 1;
+      };
+      const built = [];
+      let maxU = 1;
+      for (let i = 0; i < idList.length; i++) {
+        const entry = masterMap.get(idList[i]);
+        if (!entry) continue;
+        const unit = resolveUnit(i);
+        if (unit > maxU) maxU = unit;
+        built.push({
+          id: entry.id,
+          word: entry.word,
+          phonetic: entry.phonetic,
+          pos: entry.pos,
+          meaning: entry.meaning,
+          book: bookId,
+          unit,
+        });
+      }
+      vocabPools[bookId] = built;
       vocabMaxUnits[bookId] = maxU;
-    } catch {
-      vocabPools[bookId] = [];
+    }
+  } catch (err) {
+    console.warn('[Server] Failed to parse master.json / book_index.json:', err.message);
+  }
+} else {
+  // Legacy fallback if split files exist
+  for (const bookId of ['primary', 'middle', 'high']) {
+    const filePath = path.join(VOCAB_DIR, `${bookId}.json`);
+    if (fs.existsSync(filePath)) {
+      try {
+        vocabPools[bookId] = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const maxU = vocabPools[bookId].reduce((acc, w) => Math.max(acc, Number(w.unit) || 1), 1);
+        vocabMaxUnits[bookId] = maxU;
+      } catch {
+        vocabPools[bookId] = [];
+      }
     }
   }
 }
 console.log(
-  `[Server] Loaded K-12 vocab pools: primary=${vocabPools.primary.length} (${vocabMaxUnits.primary}u), middle=${vocabPools.middle.length} (${vocabMaxUnits.middle}u), high=${vocabPools.high.length} (${vocabMaxUnits.high}u)`
+  `[Server] Loaded unified vocab pools: ${ALL_BOOK_IDS.map((id) => `${id}=${vocabPools[id].length}(${vocabMaxUnits[id]}u)`).join(', ')}`
 );
 
 const ALLOWED_QUESTION_COUNTS = [10, 15, 20, 30];
-const BOOK_LABELS = { primary: '小学英语', middle: '初中英语', high: '高中英语' };
+const BOOK_LABELS = {
+  primary: '小学英语',
+  middle: '初中英语',
+  high: '高中英语',
+  cet4: '四级英语',
+  cet6: '六级英语',
+  kaoyan: '考研英语',
+  ielts: '雅思英语',
+  toefl: '托福英语',
+};
 const MATH_LABELS = { math_low: '数学低段', math_mid: '数学中段', math_high: '数学高段' };
 
 function normalizeOnlineRule(raw = {}) {
@@ -556,6 +622,70 @@ function formatAuthUser(row) {
   };
 }
 
+function computeSubjectProgress(p = {}) {
+  const pUnits = vocabMaxUnits.primary || 35;
+  const mUnits = vocabMaxUnits.middle || 63;
+  const hUnits = vocabMaxUnits.high || 130;
+  const totalEng = pUnits + mUnits + hUnits;
+
+  const ec = p.englishCampaign || {};
+  const englishClearedCount =
+    (ec.primary?.clearedUnits?.length || 0) +
+    (ec.middle?.clearedUnits?.length || 0) +
+    (ec.high?.clearedUnits?.length || 0);
+
+  let englishUnlockedStage = 1;
+  if (
+    (ec.high?.unlockedUnit || 0) > 0 &&
+    ((ec.middle?.clearedUnits?.length || 0) >= mUnits ||
+      (ec.high?.clearedUnits?.length || 0) > 0 ||
+      (ec.high?.unlockedUnit || 0) > 1)
+  ) {
+    englishUnlockedStage = Math.min(totalEng, pUnits + mUnits + Math.max(1, ec.high?.unlockedUnit || 1));
+  } else if (
+    (ec.middle?.unlockedUnit || 0) > 0 &&
+    ((ec.primary?.clearedUnits?.length || 0) >= pUnits ||
+      (ec.middle?.clearedUnits?.length || 0) > 0 ||
+      (ec.middle?.unlockedUnit || 0) > 1)
+  ) {
+    englishUnlockedStage = Math.min(totalEng, pUnits + Math.max(1, ec.middle?.unlockedUnit || 1));
+  } else {
+    englishUnlockedStage = Math.max(1, Math.min(pUnits, ec.primary?.unlockedUnit || 1));
+  }
+
+  const mc = p.mathCampaign || {};
+  const mathClearedCount =
+    (mc.math_low?.clearedStages?.length || 0) +
+    (mc.math_mid?.clearedStages?.length || 0) +
+    (mc.math_high?.clearedStages?.length || 0);
+
+  let mathUnlockedStage = 1;
+  if (
+    (mc.math_high?.unlockedStage || 0) > 0 &&
+    ((mc.math_mid?.clearedStages?.length || 0) >= 10 ||
+      (mc.math_high?.clearedStages?.length || 0) > 0 ||
+      (mc.math_high?.unlockedStage || 0) > 1)
+  ) {
+    mathUnlockedStage = Math.min(30, 20 + Math.max(1, mc.math_high?.unlockedStage || 1));
+  } else if (
+    (mc.math_mid?.unlockedStage || 0) > 0 &&
+    ((mc.math_low?.clearedStages?.length || 0) >= 10 ||
+      (mc.math_mid?.clearedStages?.length || 0) > 0 ||
+      (mc.math_mid?.unlockedStage || 0) > 1)
+  ) {
+    mathUnlockedStage = Math.min(30, 10 + Math.max(1, mc.math_mid?.unlockedStage || 1));
+  } else {
+    mathUnlockedStage = Math.max(1, Math.min(10, mc.math_low?.unlockedStage || 1));
+  }
+
+  return {
+    englishClearedCount,
+    englishUnlockedStage,
+    mathClearedCount,
+    mathUnlockedStage,
+  };
+}
+
 function formatAdminUserRecord(row) {
   let p = {};
   try {
@@ -564,6 +694,7 @@ function formatAdminUserRecord(row) {
     p = {};
   }
   const equippedCharacterId = p.equippedCharacterId || 'lin_qingfeng';
+  const sp = computeSubjectProgress(p);
   return {
     id: row.id,
     username: row.username,
@@ -577,6 +708,10 @@ function formatAdminUserRecord(row) {
     updatedAt: Number(row.updated_at) || 0,
     playerName: p.playerName || row.username,
     realmIndex: Math.max(0, Math.min(70, Number(p.realmIndex) || 0)),
+    englishClearedCount: sp.englishClearedCount,
+    englishUnlockedStage: sp.englishUnlockedStage,
+    mathClearedCount: sp.mathClearedCount,
+    mathUnlockedStage: sp.mathUnlockedStage,
     spiritStones: Math.max(0, Number(p.spiritStones) || 0),
     gachaTickets: Math.max(0, Number(p.gachaTickets) || 0),
     totalWins: Math.max(0, Number(p.totalWins) || 0),
@@ -655,11 +790,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
-        vocabCounts: {
-          primary: vocabPools.primary.length,
-          middle: vocabPools.middle.length,
-          high: vocabPools.high.length,
-        },
+        vocabCounts: Object.fromEntries(ALL_BOOK_IDS.map((id) => [id, vocabPools[id].length])),
         activeRooms: rooms.size,
       });
     }
@@ -956,6 +1087,56 @@ const server = http.createServer(async (req, res) => {
         profile.realmIndex = idx;
       }
 
+      if (body.englishUnlockedStage !== undefined) {
+        const pU = vocabMaxUnits.primary || 35;
+        const mU = vocabMaxUnits.middle || 63;
+        const hU = vocabMaxUnits.high || 130;
+        const totalE = pU + mU + hU;
+        const target = Math.max(1, Math.min(totalE, Math.floor(Number(body.englishUnlockedStage) || 1)));
+        const ec = profile.englishCampaign || {
+          primary: { unlockedUnit: 1, clearedUnits: [], checkpoints: {} },
+          middle: { unlockedUnit: 0, clearedUnits: [], checkpoints: {} },
+          high: { unlockedUnit: 0, clearedUnits: [], checkpoints: {} },
+        };
+        if (target <= pU) {
+          ec.primary = { ...(ec.primary || { clearedUnits: [], checkpoints: {} }), unlockedUnit: target };
+          ec.middle = { ...(ec.middle || { clearedUnits: [], checkpoints: {} }), unlockedUnit: 0 };
+          ec.high = { ...(ec.high || { clearedUnits: [], checkpoints: {} }), unlockedUnit: 0 };
+        } else if (target <= pU + mU) {
+          ec.primary = { ...(ec.primary || { clearedUnits: [], checkpoints: {} }), unlockedUnit: pU };
+          ec.middle = { ...(ec.middle || { clearedUnits: [], checkpoints: {} }), unlockedUnit: target - pU };
+          ec.high = { ...(ec.high || { clearedUnits: [], checkpoints: {} }), unlockedUnit: 0 };
+        } else {
+          ec.primary = { ...(ec.primary || { clearedUnits: [], checkpoints: {} }), unlockedUnit: pU };
+          ec.middle = { ...(ec.middle || { clearedUnits: [], checkpoints: {} }), unlockedUnit: mU };
+          ec.high = { ...(ec.high || { clearedUnits: [], checkpoints: {} }), unlockedUnit: target - pU - mU };
+        }
+        profile.englishCampaign = ec;
+      }
+
+      if (body.mathUnlockedStage !== undefined) {
+        const targetM = Math.max(1, Math.min(30, Math.floor(Number(body.mathUnlockedStage) || 1)));
+        const mc = profile.mathCampaign || {
+          math_low: { unlockedStage: 1, clearedStages: [] },
+          math_mid: { unlockedStage: 0, clearedStages: [] },
+          math_high: { unlockedStage: 0, clearedStages: [] },
+        };
+        if (targetM <= 10) {
+          mc.math_low = { ...(mc.math_low || { clearedStages: [] }), unlockedStage: targetM };
+          mc.math_mid = { ...(mc.math_mid || { clearedStages: [] }), unlockedStage: 0 };
+          mc.math_high = { ...(mc.math_high || { clearedStages: [] }), unlockedStage: 0 };
+        } else if (targetM <= 20) {
+          mc.math_low = { ...(mc.math_low || { clearedStages: [] }), unlockedStage: 10 };
+          mc.math_mid = { ...(mc.math_mid || { clearedStages: [] }), unlockedStage: targetM - 10 };
+          mc.math_high = { ...(mc.math_high || { clearedStages: [] }), unlockedStage: 0 };
+        } else {
+          mc.math_low = { ...(mc.math_low || { clearedStages: [] }), unlockedStage: 10 };
+          mc.math_mid = { ...(mc.math_mid || { clearedStages: [] }), unlockedStage: 10 };
+          mc.math_high = { ...(mc.math_high || { clearedStages: [] }), unlockedStage: targetM - 20 };
+        }
+        profile.mathCampaign = mc;
+      }
+
       if (body.pendingTribulations !== undefined) {
         const pt = Math.floor(Number(body.pendingTribulations));
         if (!Number.isFinite(pt) || pt < 0 || pt > 1) {
@@ -984,6 +1165,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/leaderboard') {
+      const subjectParam = url.searchParams.get('subject') === 'math' ? 'math' : 'english';
       const rows = db
         .prepare("SELECT username, profile_json FROM users WHERE status != 'banned'")
         .all();
@@ -992,10 +1174,22 @@ const server = http.createServer(async (req, res) => {
           try {
             const p = JSON.parse(r.profile_json);
             const charId = p.equippedCharacterId || 'lin_qingfeng';
+            const sp = computeSubjectProgress(p);
+            const ss = p.subjectStats || {};
             return {
               username: r.username,
               playerName: p.playerName || r.username,
               realmIndex: Number(p.realmIndex) || 0,
+              englishClearedCount: sp.englishClearedCount,
+              englishUnlockedStage: sp.englishUnlockedStage,
+              mathClearedCount: sp.mathClearedCount,
+              mathUnlockedStage: sp.mathUnlockedStage,
+              englishWins: Number(ss.english?.wins ?? p.totalWins) || 0,
+              englishMatches: Number(ss.english?.matches ?? p.totalMatches) || 0,
+              englishBestCombo: Number(ss.english?.bestCombo ?? p.bestCombo) || 0,
+              mathWins: Number(ss.math?.wins) || 0,
+              mathMatches: Number(ss.math?.matches) || 0,
+              mathBestCombo: Number(ss.math?.bestCombo) || 0,
               totalWins: Number(p.totalWins) || 0,
               totalMatches: Number(p.totalMatches) || 0,
               bestCombo: Number(p.bestCombo) || 0,
@@ -1007,12 +1201,22 @@ const server = http.createServer(async (req, res) => {
           }
         })
         .filter(Boolean)
-        .sort(
-          (a, b) =>
-            b.realmIndex - a.realmIndex ||
-            b.totalWins - a.totalWins ||
-            b.bestCombo - a.bestCombo
-        )
+        .sort((a, b) => {
+          if (subjectParam === 'math') {
+            return (
+              b.mathClearedCount - a.mathClearedCount ||
+              b.mathUnlockedStage - a.mathUnlockedStage ||
+              b.mathWins - a.mathWins ||
+              b.mathBestCombo - a.mathBestCombo
+            );
+          }
+          return (
+            b.englishClearedCount - a.englishClearedCount ||
+            b.englishUnlockedStage - a.englishUnlockedStage ||
+            b.englishWins - a.englishWins ||
+            b.englishBestCombo - a.englishBestCombo
+          );
+        })
         .slice(0, 30);
 
       return sendJson(res, 200, { entries });

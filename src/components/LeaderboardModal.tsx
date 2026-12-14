@@ -1,24 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Flame, RefreshCw, Trophy, X } from 'lucide-react';
-import { getRealmByIndex } from '../data/realms';
+import { BookOpen, Calculator, Crown, Flame, RefreshCw, Trophy, X } from 'lucide-react';
+import { getEnglishTotalStages, MATH_TOTAL_STAGES } from '../data/stageProgress';
 import { getSkinById } from '../data/skins';
 import { apiClient } from '../engines/apiClient';
-import type { LeaderboardEntry } from '../types/game';
+import { soundEngine } from '../engines/soundEngine';
+import type { LeaderboardEntry, SubjectId } from '../types/game';
 
 interface LeaderboardModalProps {
+  initialSubject?: SubjectId;
   onClose: () => void;
 }
 
-export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) => {
+export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
+  initialSubject = 'english',
+  onClose,
+}) => {
+  const [subject, setSubject] = useState<SubjectId>(initialSubject);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (subj: SubjectId = subject) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.getLeaderboard();
+      const res = await apiClient.getLeaderboard(subj);
       setEntries(res.entries);
     } catch (err) {
       setError(err instanceof Error ? err.message : '无法加载全服仙榜');
@@ -28,13 +34,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    loadData(subject);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject]);
+
+  const totalStages = subject === 'math' ? MATH_TOTAL_STAGES : getEnglishTotalStages();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
       <div className="w-full max-w-2xl rounded-3xl border border-amber-400/40 bg-gradient-to-b from-slate-900 to-slate-950 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Trophy className="w-5 h-5 text-amber-300" />
             <div>
@@ -42,14 +51,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
                 全服词道仙榜
               </h2>
               <p className="text-[11px] text-slate-400">
-                按境界、胜场与最高连击排名（注册登录云端仙籍自动上榜）
+                按当前学科闯关进度、胜场与最高连击独立排名（登录云端仙籍自动上榜）
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={loadData}
+              onClick={() => loadData(subject)}
               className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
               title="刷新榜单"
             >
@@ -62,6 +71,38 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        {/* Subject Isolated Tabs */}
+        <div className="px-6 pt-3.5 pb-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubject('english');
+            }}
+            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              subject === 'english'
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" /> 英语词道榜（228关）
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubject('math');
+            }}
+            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              subject === 'math'
+                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5" /> 小学数学榜（30关）
+          </button>
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-2.5">
@@ -78,12 +119,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
           )}
 
           {entries.map((entry, idx) => {
-            const realm = getRealmByIndex(entry.realmIndex);
             const skin = getSkinById(entry.equippedSkinId);
-            const winRate =
-              entry.totalMatches > 0
-                ? Math.round((entry.totalWins / entry.totalMatches) * 100)
-                : 0;
+            const cleared =
+              subject === 'math'
+                ? (entry.mathClearedCount ?? 0)
+                : (entry.englishClearedCount ?? 0);
+            const currentStage =
+              subject === 'math'
+                ? (entry.mathUnlockedStage ?? 1)
+                : (entry.englishUnlockedStage ?? 1);
+            const wins =
+              subject === 'math'
+                ? (entry.mathWins ?? 0)
+                : (entry.englishWins ?? entry.totalWins);
+            const matches =
+              subject === 'math'
+                ? (entry.mathMatches ?? 0)
+                : (entry.englishMatches ?? entry.totalMatches);
+            const bestCombo =
+              subject === 'math'
+                ? (entry.mathBestCombo ?? 0)
+                : (entry.englishBestCombo ?? entry.bestCombo);
+            const winRate = matches > 0 ? Math.round((wins / matches) * 100) : 0;
+
             const rankStyle =
               idx === 0
                 ? 'bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-slate-900 border-amber-400/60'
@@ -122,14 +180,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
                     className="w-11 h-11 rounded-xl object-contain bg-slate-950/80 border border-white/10 p-0.5 shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-serif-sc font-bold text-white truncate">
                         {entry.playerName}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold bg-gradient-to-r ${realm.badgeGradient} text-slate-950 shrink-0`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                          subject === 'math'
+                            ? 'bg-gradient-to-r from-amber-400 to-orange-300 text-slate-950'
+                            : 'bg-gradient-to-r from-cyan-400 to-sky-300 text-slate-950'
+                        }`}
                       >
-                        {realm.fullName}
+                        第 {currentStage}/{totalStages} 关（已通 {cleared}）
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-400">@{entry.username}</div>
@@ -139,10 +201,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ onClose }) =
                 <div className="flex items-center gap-4 text-xs shrink-0">
                   <div className="text-right">
                     <div className="text-emerald-300 font-bold">
-                      {entry.totalWins} 胜 ({winRate}%)
+                      {wins} 胜 ({winRate}%)
                     </div>
                     <div className="text-amber-300 flex items-center justify-end gap-0.5 text-[11px]">
-                      <Flame className="w-3 h-3" /> 最高 {entry.bestCombo} 连击
+                      <Flame className="w-3 h-3" /> 最高 {bestCombo} 连击
                     </div>
                   </div>
                 </div>

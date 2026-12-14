@@ -1,6 +1,14 @@
 export type SubjectId = 'english' | 'math';
 
-export type VocabBookId = 'primary' | 'middle' | 'high' | 'wrong_words';
+export type K12BookId = 'primary' | 'middle' | 'high';
+
+export type RetreatBookId = 'cet4' | 'cet6' | 'kaoyan' | 'ielts' | 'toefl';
+
+export type CoreBookId = K12BookId | RetreatBookId;
+
+export type VocabBookId = CoreBookId | 'wrong_words';
+
+export type RetreatScopeMode = 'full' | 'delta';
 
 export type MathGradeId = 'math_low' | 'math_mid' | 'math_high';
 
@@ -20,7 +28,8 @@ export type BattleMode =
   | 'tribulation'
   | 'demon_trial'
   | 'online_pvp'
-  | 'sect_task';
+  | 'sect_task'
+  | 'retreat';
 
 export type ArenaId = 'qingyun' | 'bamboo' | 'thunder' | 'xinmo';
 
@@ -65,9 +74,22 @@ export interface VocabWord {
   unit?: number;
 }
 
+export interface VocabBookSection {
+  title: string;
+  short: string;
+  kind: 'textbook' | 'exam' | 'nce';
+  startUnit: number;
+  endUnit: number;
+  count: number;
+}
+
 export interface VocabBookManifestEntry {
+  category?: 'k12' | 'retreat';
   count: number;
   units: number;
+  sections?: VocabBookSection[];
+  deltaCount?: number;
+  deltaUnits?: number;
   file: string;
   sources: string[];
 }
@@ -75,7 +97,11 @@ export interface VocabBookManifestEntry {
 export interface VocabManifest {
   generatedAt: string;
   sourceRepo: string;
-  books: Record<Exclude<VocabBookId, 'wrong_words'>, VocabBookManifestEntry>;
+  masterFile?: string;
+  indexFile?: string;
+  uniqueTotal?: number;
+  phraseTotal?: number;
+  books: Record<CoreBookId, VocabBookManifestEntry>;
 }
 
 export interface BattleQuestion {
@@ -257,6 +283,28 @@ export interface WrongWordRecord {
   lastWrongAt: number;
   /** Most recent wrong answer chosen or typed by the player for easy comparison */
   lastWrongAnswer?: string;
+  /** Timestamp when archived into 已斩错题列表 after 3 consecutive correct answers */
+  masteredAt?: number;
+}
+
+export interface SubjectBattleStats {
+  wins: number;
+  matches: number;
+  bestCombo: number;
+}
+
+export interface LocalPvpSubjectStats {
+  matches: number;
+  p1Wins: number;
+  p2Wins: number;
+}
+
+export interface SubjectTribulationState {
+  /** Global stage number cleared and awaiting Tribulation to unlock next stage (null = not pending) */
+  pendingStage: number | null;
+  failCount: number;
+  cooldownUntil: number | null;
+  clearedCount: number;
 }
 
 export interface WrongQuestionReview {
@@ -297,7 +345,15 @@ export interface BreakthroughInfo {
   newRealmGradient: string;
   oldRealmTitle?: string;
   newRealmTitle?: string;
-  /** 本次是否跨大境界（大境界 → 法天象地；小境界 → 端坐法座） */
+  /** Subject for stage-based tribulation breakthrough */
+  subjectId?: SubjectId;
+  /** Global stage just verified via tribulation */
+  clearedGlobalStage?: number;
+  /** Newly unlocked global stage */
+  unlockedGlobalStage?: number;
+  /** Total stages in this subject (228 for English, 30 for Math) */
+  totalSubjectStages?: number;
+  /** 本次是否跨大阶段（小学→初中→高中 / 数学低→中→高 / 每5关里程碑） */
   isMajorAscend?: boolean;
   realmStep?: number;
   totalRealmSteps?: number;
@@ -307,6 +363,7 @@ export interface BreakthroughInfo {
   oldAttack?: number;
   newAttack?: number;
   bonusStones: number;
+  bonusTickets?: number;
   expGained?: number;
   unlockNote?: string;
 }
@@ -354,12 +411,54 @@ export interface EnglishCampaignBookProgress {
 export interface CampaignStageConfig {
   bookId: Exclude<VocabBookId, 'wrong_words'>;
   unit: number;
+  /** Sequential global stage number (1..228 for English, 1..30 for Math) */
+  globalStage?: number;
   startIndex: number;
   maxUnits: number;
   /** Remaining wrong English words to clear before the unit counts as passed */
   retryWrongWords?: VocabWord[];
   /** Remaining wrong Math questions to clear before the stage counts as passed */
   retryMathQuestions?: BattleQuestion[];
+}
+
+export interface RetreatCheckpoint {
+  resumeIndex: number;
+  totalWords: number;
+  correctSoFar: number;
+  wrongSoFar: number;
+  wrongWordsSoFar?: VocabWord[];
+  lastWord?: string;
+  lastMeaning?: string;
+}
+
+export interface RetreatScopeProgress {
+  unlockedUnit: number;
+  clearedUnits: number[];
+  checkpoints: Record<number, RetreatCheckpoint>;
+}
+
+export interface RetreatBookProgress {
+  full: RetreatScopeProgress;
+  delta: RetreatScopeProgress;
+  /** Epoch ms when the Enlightenment Medal for this exam was unlocked */
+  medalUnlockedAt?: number | null;
+}
+
+export interface RetreatStageConfig {
+  bookId: RetreatBookId;
+  scope: RetreatScopeMode;
+  unit: number;
+  startIndex: number;
+  maxUnits: number;
+}
+
+export interface UnlockedRetreatMedalNotice {
+  bookId: RetreatBookId;
+  title: string;
+  badgeName: string;
+  examLabel: string;
+  bonusStones: number;
+  bonusTickets: number;
 }
 
 export interface MatchSummary {
@@ -384,6 +483,7 @@ export interface MatchSummary {
     bookId: Exclude<VocabBookId, 'wrong_words'>;
     mathGradeId?: MathGradeId;
     unit: number;
+    globalStage?: number;
     maxUnits: number;
     totalWords: number;
     cleared: boolean;
@@ -401,12 +501,14 @@ export interface MatchSummary {
   };
   /** 应劫而升 (Tribulation) detailed outcome */
   tribulationInfo?: {
+    subjectId?: SubjectId;
     passed: boolean;
     totalQuestions: number;
     wrongIncludedCount: number;
     failCountAfter: number;
     cooldownUntil?: number | null;
     newRealmName?: string;
+    unlockedGlobalStage?: number;
   };
   /** Detailed split stats for Local 2P PK */
   localPvpDetails?: {
@@ -430,6 +532,23 @@ export interface MatchSummary {
     alreadyClaimedBefore?: boolean;
     dailyLimitReached?: boolean;
     dailyLimit?: number;
+  };
+  /** 洞府闭关结算信息 */
+  retreatInfo?: {
+    bookId: RetreatBookId;
+    bookName: string;
+    scope: RetreatScopeMode;
+    unit: number;
+    maxUnits: number;
+    totalWords: number;
+    accuracy: number;
+    passAccuracy: number;
+    passed: boolean;
+    isFirstClear: boolean;
+    stonesAwarded: number;
+    ticketsAwarded: number;
+    nextUnitUnlocked?: number;
+    unlockedMedalNow?: UnlockedRetreatMedalNotice | null;
   };
 }
 
@@ -496,6 +615,10 @@ export interface SectMemberSummary {
   departmentId: string | null;
   departmentName: string | null;
   realmIndex: number;
+  englishClearedCount?: number;
+  englishUnlockedStage?: number;
+  mathClearedCount?: number;
+  mathUnlockedStage?: number;
   spiritStones: number;
   gachaTickets: number;
   todayPassedCount: number;
@@ -677,6 +800,8 @@ export interface AdminSectDetailMember {
   departmentId: string | null;
   departmentName: string;
   realmIndex: number;
+  englishClearedCount?: number;
+  mathClearedCount?: number;
   joinedAt: number;
 }
 
@@ -792,6 +917,10 @@ export interface AdminUserRecord {
   updatedAt: number;
   playerName: string;
   realmIndex: number;
+  englishClearedCount?: number;
+  englishUnlockedStage?: number;
+  mathClearedCount?: number;
+  mathUnlockedStage?: number;
   spiritStones: number;
   gachaTickets?: number;
   totalWins: number;
@@ -815,6 +944,8 @@ export interface AdminUpdateUserPayload {
   spiritStonesDelta?: number;
   gachaTickets?: number;
   realmIndex?: number;
+  englishUnlockedStage?: number;
+  mathUnlockedStage?: number;
   pendingTribulations?: number;
   clearTribulationCooldown?: boolean;
   newPassword?: string;
@@ -824,6 +955,16 @@ export interface LeaderboardEntry {
   username: string;
   playerName: string;
   realmIndex: number;
+  englishClearedCount?: number;
+  englishUnlockedStage?: number;
+  mathClearedCount?: number;
+  mathUnlockedStage?: number;
+  englishWins?: number;
+  englishMatches?: number;
+  englishBestCombo?: number;
+  mathWins?: number;
+  mathMatches?: number;
+  mathBestCombo?: number;
   totalWins: number;
   totalMatches: number;
   bestCombo: number;

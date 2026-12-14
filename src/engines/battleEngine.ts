@@ -24,6 +24,7 @@ import type {
   MathGradeId,
   PetDef,
   RealmStage,
+  RetreatStageConfig,
   SkinDef,
   SubjectId,
   WeaponDef,
@@ -161,10 +162,11 @@ export function buildAiOpponent(params: {
   playerCharacterId: string;
   subjectId?: SubjectId;
   campaignConfig?: CampaignStageConfig | null;
+  retreatConfig?: RetreatStageConfig | null;
   mathGradeId?: MathGradeId;
   mathStage?: number;
 }): FighterProfile {
-  const { mode, playerRealmIndex, subjectId, campaignConfig, mathGradeId, mathStage = 1 } = params;
+  const { mode, playerRealmIndex, subjectId, campaignConfig, retreatConfig, mathGradeId, mathStage = 1 } = params;
   const playerRealm = getRealmByIndex(playerRealmIndex);
   const baseChar = getCharacterById('mo_chen');
 
@@ -251,13 +253,15 @@ export function buildAiOpponent(params: {
     };
   }
 
-  // 3. 单人问道闯关 (English Unit Campaign OR Math Stage Campaign) -> Escalating Shanhaijing / Chaos Demon BOSS!
+  // 3. 单人问道闯关 / 洞府闭关 -> Escalating Shanhaijing / Chaos Demon BOSS!
   const boss: DemonBossDef =
-    campaignConfig
-      ? getEnglishCampaignBoss(campaignConfig.bookId, campaignConfig.unit, campaignConfig.maxUnits)
-      : subjectId === 'math' && mathGradeId
-        ? getMathCampaignBoss(mathGradeId, mathStage)
-        : getEnglishCampaignBoss('primary', 1, 14);
+    retreatConfig
+      ? getEnglishCampaignBoss(retreatConfig.bookId, retreatConfig.unit, retreatConfig.maxUnits)
+      : campaignConfig
+        ? getEnglishCampaignBoss(campaignConfig.bookId, campaignConfig.unit, campaignConfig.maxUnits)
+        : subjectId === 'math' && mathGradeId
+          ? getMathCampaignBoss(mathGradeId, mathStage)
+          : getEnglishCampaignBoss('primary', 1, 34);
 
   const bossSkin = bossToVirtualSkin(boss);
   const difficultyIdx = boss.tier - 1;

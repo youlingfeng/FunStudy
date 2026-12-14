@@ -40,6 +40,11 @@ interface HeroAuraDisplayProps {
   onArtifactClick?: () => void;
   onPetClick?: () => void;
   onMountClick?: () => void;
+  /**
+   * Optional viewport-normalized launch point [0..1, 0..1] (e.g. palace gate roof { xRatio: 0.58, yRatio: 0.44 }).
+   * When set, hero+mount fly in from that exact background doorway, and pet swoops from there with a dramatic big-to-small lens zoom!
+   */
+  flyInOriginViewport?: { xRatio: number; yRatio: number };
 }
 
 export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
@@ -64,6 +69,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
   onArtifactClick,
   onPetClick,
   onMountClick,
+  flyInOriginViewport,
 }) => {
   const equippedDomainId = useGameStore((s) => s.equippedDomainId);
   // BOSS uses its own clean demonic aura and never inherits the player's Realm Domain!
@@ -86,19 +92,33 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
     };
   }, [artifactPulseKey, showArtifact, artifact]);
 
-  // 2) Pet 3D elliptical orbit around hero (direct DOM ref rAF — 0 React re-renders, 0 FPS when idle!)
+  // 2) Pet fly-in from palace gate roof (big-to-small foreground lens swoop!) OR classic 3D orbit
   useEffect(() => {
     const wrap = petOrbitWrapRef.current;
     const sprite = petSpriteFlipRef.current;
     if (!petOrbitKey || !showPet || !pet || !wrap || prefersReducedMotion()) return;
 
-    const durationMs = 3100;
+    const useGateRoofSwoop = Boolean(flyInOriginViewport && typeof window !== 'undefined');
+    const durationMs = useGateRoofSwoop ? 2750 : 3100;
     let rafId = 0;
     let startTs = 0;
     let cancelled = false;
 
+    // Measure resting viewport position once before animating so gate-roof launch aligns pixel-accurately!
+    let startDx = 240;
+    let startDy = -160;
+    if (useGateRoofSwoop && flyInOriginViewport) {
+      wrap.style.transform = '';
+      const rect = wrap.getBoundingClientRect();
+      const restCx = rect.left + rect.width / 2;
+      const restCy = rect.top + rect.height / 2;
+      startDx = flyInOriginViewport.xRatio * window.innerWidth - restCx;
+      startDy = flyInOriginViewport.yRatio * window.innerHeight - restCy;
+    }
+
     const resetStyle = () => {
       wrap.style.transform = '';
+      wrap.style.opacity = '';
       wrap.style.zIndex = '20';
       wrap.style.filter = '';
       if (sprite) sprite.style.transform = '';
@@ -112,30 +132,82 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
       }
       if (!startTs) startTs = now;
       const p = Math.min(1, (now - startTs) / durationMs);
-      // Smooth ease-in-out on orbital angle
-      const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      const theta = eased * Math.PI * 2;
 
-      // Closed elliptical orbit starting & ending at resting bottom-right (0, 0)
-      const cx = 112;
-      const dx = cx * (Math.cos(theta) - 1);
-      const dy = -56 * (1 - Math.cos(theta)) * 0.52 - 36 * Math.sin(theta);
-      // Depth z < 0 on first half (flies BEHIND hero), z > 0 on second half (sweeps IN FRONT of hero)
-      const depth = -Math.sin(theta);
-      const scale = 0.94 + depth * 0.22; // 0.72x behind -> 1.16x in front
-      const zIdx = depth < -0.04 ? 8 : 26;
-      const bright = depth < 0 ? 0.8 + (depth + 1) * 0.2 : 1.0 + depth * 0.1;
+      if (useGateRoofSwoop) {
+        // Dramatic 3-phase "Gate Roof -> Giant Close-Up -> Big-to-Small Landing" camera-depth swoop!
+        const apexX = startDx * 0.42 + 44;
+        const apexY = startDy * 0.35 - 78;
 
-      wrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-      wrap.style.zIndex = String(zIdx);
-      wrap.style.filter = `brightness(${bright.toFixed(2)})`;
+        if (p < 0.28) {
+          // Phase 1: Leap out from above palace gate roof and surge right toward camera (0.35x -> 1.92x!)
+          const q = p / 0.28;
+          const e = 1 - Math.pow(1 - q, 2.2);
+          const dx = startDx + (apexX - startDx) * e;
+          const dy = startDy + (apexY - startDy) * e;
+          const scale = 0.38 + e * 1.54; // 0.38 -> 1.92 giant close-up!
+          const op = Math.min(1, q * 3.6);
+          wrap.style.opacity = op.toFixed(3);
+          wrap.style.zIndex = '45';
+          wrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+          wrap.style.filter = `brightness(${(1.0 + e * 0.16).toFixed(2)}) drop-shadow(0 14px 24px rgba(0,0,0,0.55))`;
+          if (sprite) {
+            const flip = apexX < startDx ? -1 : 1;
+            sprite.style.transform = `scaleX(${flip}) rotate(${(-8 * (1 - e)).toFixed(1)}deg)`;
+          }
+        } else if (p < 0.86) {
+          // Phase 2: Sweeping curved dive continuously shrinking BIG -> SMALL (1.92x -> 0.96x) into hero's side!
+          const q = (p - 0.28) / 0.58;
+          const e = 1 - Math.pow(1 - q, 2.05);
+          const ctrlX = apexX * 0.35 - 115;
+          const ctrlY = apexY * 0.45 + 56;
+          const inv = 1 - e;
+          const dx = inv * inv * apexX + 2 * inv * e * ctrlX;
+          const dy = inv * inv * apexY + 2 * inv * e * ctrlY;
+          const scale = 1.92 - e * 0.96; // Smooth unmistakable BIG -> SMALL shrink!
+          const vx = 2 * inv * (ctrlX - apexX) + 2 * e * (0 - ctrlX);
+          wrap.style.opacity = '1';
+          wrap.style.zIndex = q < 0.72 ? '45' : '24';
+          wrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+          wrap.style.filter = `brightness(${(1.16 - e * 0.16).toFixed(2)}) drop-shadow(0 ${(14 - e * 10).toFixed(1)}px ${(24 - e * 16).toFixed(1)}px rgba(0,0,0,0.45))`;
+          if (sprite) {
+            const flip = q > 0.84 ? 1 : vx < 0 ? -1 : 1;
+            const bank = Math.max(-14, Math.min(14, (1 - e) * 11));
+            sprite.style.transform = `scaleX(${flip}) rotate(${bank.toFixed(1)}deg)`;
+          }
+        } else {
+          // Phase 3: Buoyant settle bounce (0.96x -> 1.0x)
+          const q = (p - 0.86) / 0.14;
+          const ease = 1 - Math.pow(1 - q, 2);
+          const scale = 0.96 + 0.04 * ease;
+          const dy = 4 * (1 - ease);
+          wrap.style.opacity = '1';
+          wrap.style.zIndex = '20';
+          wrap.style.transform = `translate3d(0px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+          wrap.style.filter = '';
+          if (sprite) sprite.style.transform = '';
+        }
+      } else {
+        // Original elliptical orbit inside modals/cards
+        const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        const theta = eased * Math.PI * 2;
+        const cx = 112;
+        const dx = cx * (Math.cos(theta) - 1);
+        const dy = -56 * (1 - Math.cos(theta)) * 0.52 - 36 * Math.sin(theta);
+        const depth = -Math.sin(theta);
+        const scale = 0.94 + depth * 0.22;
+        const zIdx = depth < -0.04 ? 8 : 26;
+        const bright = depth < 0 ? 0.8 + (depth + 1) * 0.2 : 1.0 + depth * 0.1;
 
-      // Flip pet horizontally toward direction of travel (-sin(theta)), smoothly returning at end
-      if (sprite) {
-        const vx = -Math.sin(theta);
-        const flip = p > 0.94 ? 1 : vx < 0 ? -1 : 1;
-        const bankDeg = Math.max(-10, Math.min(10, -Math.cos(theta) * 7));
-        sprite.style.transform = `scaleX(${flip}) rotate(${bankDeg.toFixed(1)}deg)`;
+        wrap.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        wrap.style.zIndex = String(zIdx);
+        wrap.style.filter = `brightness(${bright.toFixed(2)})`;
+
+        if (sprite) {
+          const vx = -Math.sin(theta);
+          const flip = p > 0.94 ? 1 : vx < 0 ? -1 : 1;
+          const bankDeg = Math.max(-10, Math.min(10, -Math.cos(theta) * 7));
+          sprite.style.transform = `scaleX(${flip}) rotate(${bankDeg.toFixed(1)}deg)`;
+        }
       }
 
       if (p < 1) {
@@ -151,9 +223,9 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
       window.cancelAnimationFrame(rafId);
       resetStyle();
     };
-  }, [petOrbitKey, showPet, pet]);
+  }, [petOrbitKey, showPet, pet, flyInOriginViewport]);
 
-  // 3) Hero riding flying mount swooping in from far distance (direct DOM ref rAF — 0 React re-renders!)
+  // 3) Hero riding flying mount swooping in from palace gate roof (or upper-right sky fallback)
   useEffect(() => {
     const el = heroFlyInRef.current;
     if (!mountFlyInKey || !showWeapon || !weapon || isBoss || !el || prefersReducedMotion()) return;
@@ -162,6 +234,19 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
     let rafId = 0;
     let startTs = 0;
     let cancelled = false;
+
+    let p0x = 175;
+    let p0y = -148;
+    if (flyInOriginViewport && typeof window !== 'undefined') {
+      el.style.transform = '';
+      const rect = el.getBoundingClientRect();
+      const heroCx = rect.left + rect.width / 2;
+      const heroCy = rect.top + rect.height / 2;
+      p0x = flyInOriginViewport.xRatio * window.innerWidth - heroCx;
+      p0y = flyInOriginViewport.yRatio * window.innerHeight - heroCy;
+    }
+    const p1x = flyInOriginViewport ? p0x * 0.45 : 32;
+    const p1y = flyInOriginViewport ? Math.min(p0y, 0) - 68 : -24;
 
     const resetHero = () => {
       el.style.transform = '';
@@ -177,25 +262,24 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
       if (!startTs) startTs = now;
       const p = Math.min(1, (now - startTs) / durationMs);
 
-      if (p < 0.18) {
-        // Gentle wind-dissolve lift-off into the sky
-        const q = p / 0.18;
+      if (p < 0.16) {
+        // Gentle wind-dissolve lift-off
+        const q = p / 0.16;
         const ease = q * q;
         el.style.opacity = String((1 - ease).toFixed(3));
-        el.style.transform = `translate3d(${(ease * 36).toFixed(1)}px, ${(-ease * 28).toFixed(1)}px, 0) scale(${(1 - ease * 0.18).toFixed(3)})`;
+        el.style.transform = `translate3d(${(ease * 32).toFixed(1)}px, ${(-ease * 24).toFixed(1)}px, 0) scale(${(1 - ease * 0.18).toFixed(3)})`;
       } else if (p < 0.80) {
-        // Swoop in along a curved Bezier path from far upper-right sky
-        const q = (p - 0.18) / 0.62;
-        const t = 1 - Math.pow(1 - q, 2.6);
-        const p0x = 175, p0y = -148;
-        const p1x = 32, p1y = -24;
-        const p2x = 0, p2y = 5;
+        // Swoop in along curved Bezier arc directly from above palace mountain gate roof!
+        const q = (p - 0.16) / 0.64;
+        const t = 1 - Math.pow(1 - q, 2.55);
+        const p2x = 0;
+        const p2y = 5;
         const inv = 1 - t;
         const x = inv * inv * p0x + 2 * inv * t * p1x + t * t * p2x;
         const y = inv * inv * p0y + 2 * inv * t * p1y + t * t * p2y;
-        const scale = 0.16 + t * 0.90; // 0.16 -> 1.06
-        const tilt = (1 - t) * -13; // forward wind-riding pitch leveling out on arrival
-        const op = Math.min(1, q * 2.8);
+        const scale = 0.13 + t * 0.93; // 0.13 -> 1.06
+        const tilt = (1 - t) * -14;
+        const op = Math.min(1, q * 3.0);
         el.style.opacity = op.toFixed(3);
         el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${tilt.toFixed(1)}deg)`;
       } else {
@@ -221,7 +305,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
       window.cancelAnimationFrame(rafId);
       resetHero();
     };
-  }, [mountFlyInKey, showWeapon, weapon, isBoss]);
+  }, [mountFlyInKey, showWeapon, weapon, isBoss, flyInOriginViewport]);
 
   const primary = skin.palette.primary;
   const glow = skin.palette.glow;

@@ -150,6 +150,14 @@ export function getEnglishCampaignBoss(
     if (ratio < 0.66) return getBossByTier(4); // 穷奇
     return getBossByTier(5); // 饕餮
   }
+  if (bookId === 'cet4' || bookId === 'cet6') {
+    if (ratio < 0.35) return getBossByTier(5); // 饕餮
+    if (ratio < 0.72) return getBossByTier(6); // 梼杌
+    return getBossByTier(7); // 混沌魔尊
+  }
+  if (bookId === 'kaoyan' || bookId === 'ielts' || bookId === 'toefl') {
+    return ratio < 0.45 ? getBossByTier(6) : getBossByTier(7);
+  }
   // High school book: T5 -> T6 -> T7
   if (ratio < 0.3) return getBossByTier(5); // 饕餮
   if (ratio < 0.72) return getBossByTier(6); // 梼杌

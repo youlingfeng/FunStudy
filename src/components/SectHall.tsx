@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { getRealmByIndex } from '../data/realms';
+import { getEnglishTotalStages, MATH_TOTAL_STAGES } from '../data/stageProgress';
 import { apiClient } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
 import { useGameStore } from '../store/useGameStore';
@@ -540,7 +540,16 @@ export const SectHall: React.FC<SectHallProps> = ({
     }
   };
 
-  const maxUnitsMap = data?.vocabMaxUnits ?? { primary: 14, middle: 39, high: 74 };
+  const maxUnitsMap = data?.vocabMaxUnits ?? {
+    primary: 34,
+    middle: 62,
+    high: 131,
+    cet4: 53,
+    cet6: 59,
+    kaoyan: 96,
+    ielts: 72,
+    toefl: 86,
+  };
 
   // ===== NOT LOGGED IN GATE =====
   if (!authToken || !authUser) {
@@ -1334,7 +1343,7 @@ export const SectHall: React.FC<SectHallProps> = ({
                       <tr className="border-b border-slate-800 bg-slate-950/75 text-[11px] text-slate-400">
                         <th className="py-3 px-4">道友 / 身份</th>
                         <th className="py-3 px-3">所属堂口（决定分层题目）</th>
-                        <th className="py-3 px-3">修为境界</th>
+                        <th className="py-3 px-3">学科关卡进度</th>
                         <th className="py-3 px-3">今日达标任务</th>
                         {isMaster && <th className="py-3 px-4 text-right">门主管理</th>}
                       </tr>
@@ -1376,7 +1385,21 @@ export const SectHall: React.FC<SectHallProps> = ({
                             )}
                           </td>
                           <td className="py-3 px-3 text-xs text-slate-200">
-                            {getRealmByIndex(m.realmIndex).fullName}
+                            {(() => {
+                              const dept = departments.find((d) => d.id === m.departmentId);
+                              if (dept?.subjectId === 'math') {
+                                return (
+                                  <span className="text-amber-300 font-mono font-bold">
+                                    数学 {m.mathClearedCount ?? 0}/{MATH_TOTAL_STAGES}关
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="text-cyan-300 font-mono font-bold">
+                                  英语 {m.englishClearedCount ?? 0}/{getEnglishTotalStages()}关
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td className="py-3 px-3 text-xs">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200 font-bold">
@@ -1489,9 +1512,18 @@ export const SectHall: React.FC<SectHallProps> = ({
                       }}
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white outline-none"
                     >
-                      <option value="primary">小学英语（共 {maxUnitsMap.primary} 单元）</option>
-                      <option value="middle">初中英语（共 {maxUnitsMap.middle} 单元）</option>
-                      <option value="high">高中英语（共 {maxUnitsMap.high} 单元）</option>
+                      <optgroup label="K-12 课纲词卷">
+                        <option value="primary">小学英语（共 {maxUnitsMap.primary ?? 34} 单元）</option>
+                        <option value="middle">初中英语（共 {maxUnitsMap.middle ?? 62} 单元）</option>
+                        <option value="high">高中英语（共 {maxUnitsMap.high ?? 131} 单元）</option>
+                      </optgroup>
+                      <optgroup label="高阶考试副本词库">
+                        <option value="cet4">四级 CET-4（共 {maxUnitsMap.cet4 ?? 53} 单元）</option>
+                        <option value="cet6">六级 CET-6（共 {maxUnitsMap.cet6 ?? 59} 单元）</option>
+                        <option value="kaoyan">考研核心（共 {maxUnitsMap.kaoyan ?? 96} 单元）</option>
+                        <option value="ielts">雅思 IELTS（共 {maxUnitsMap.ielts ?? 72} 单元）</option>
+                        <option value="toefl">托福 TOEFL（共 {maxUnitsMap.toefl ?? 86} 单元）</option>
+                      </optgroup>
                     </select>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1704,9 +1736,18 @@ export const SectHall: React.FC<SectHallProps> = ({
                       }}
                       className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white outline-none"
                     >
-                      <option value="primary">小学英语 ({maxUnitsMap.primary}单元)</option>
-                      <option value="middle">初中英语 ({maxUnitsMap.middle}单元)</option>
-                      <option value="high">高中英语 ({maxUnitsMap.high}单元)</option>
+                      <optgroup label="K-12 课纲词卷">
+                        <option value="primary">小学英语 ({maxUnitsMap.primary ?? 34}单元)</option>
+                        <option value="middle">初中英语 ({maxUnitsMap.middle ?? 62}单元)</option>
+                        <option value="high">高中英语 ({maxUnitsMap.high ?? 131}单元)</option>
+                      </optgroup>
+                      <optgroup label="高阶考试副本词库">
+                        <option value="cet4">四级 CET-4 ({maxUnitsMap.cet4 ?? 53}单元)</option>
+                        <option value="cet6">六级 CET-6 ({maxUnitsMap.cet6 ?? 59}单元)</option>
+                        <option value="kaoyan">考研核心 ({maxUnitsMap.kaoyan ?? 96}单元)</option>
+                        <option value="ielts">雅思 IELTS ({maxUnitsMap.ielts ?? 72}单元)</option>
+                        <option value="toefl">托福 TOEFL ({maxUnitsMap.toefl ?? 86}单元)</option>
+                      </optgroup>
                     </select>
                   ) : (
                     <select

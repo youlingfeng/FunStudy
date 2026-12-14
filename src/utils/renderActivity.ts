@@ -75,6 +75,21 @@ function armIdleTimer() {
 }
 
 function markUserActivity() {
+  if (isDocumentHidden()) return;
+  // If another OS window (e.g. a small window floating on top) holds focus,
+  // ignore pointermove/wheel/scroll passing over the exposed browser area behind it!
+  if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+    if (!windowBlurred) {
+      windowBlurred = true;
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+        idleTimerId = null;
+      }
+      notifyAll();
+    }
+    return;
+  }
+
   const now = performance.now();
   // Throttle high-frequency pointermove/scroll unless waking from paused state
   if (!userIdle && !windowBlurred && now - lastActivityMarkMs < 800) {

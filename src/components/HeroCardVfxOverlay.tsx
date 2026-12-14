@@ -15,6 +15,14 @@ export interface HeroCardVfxEvent {
 interface HeroCardVfxOverlayProps {
   event: HeroCardVfxEvent | null;
   className?: string;
+  /** Filter which VFX modes this canvas renders: 'backdrop' (artifact_pulse), 'foreground' (mount/pet), or 'all' */
+  layer?: 'all' | 'backdrop' | 'foreground';
+  /** Full-viewport backdrop scaling for majestic sky-filling artifact phantom */
+  fullScreenBackdrop?: boolean;
+  /** Optional custom launch origin in screen UV [0..1, 0..1] (top-left origin), e.g. palace gate roof [0.58, 0.44] */
+  launchOriginUv?: [number, number];
+  /** Optional custom hero center target in screen UV [0..1, 0..1] (top-left origin) */
+  heroTargetUv?: [number, number];
 }
 
 const VERTEX_SHADER = `
@@ -41,6 +49,10 @@ uniform vec3 u_color1;
 uniform vec3 u_color2;
 uniform sampler2D u_tex;
 uniform float u_hasTex;
+uniform float u_fullBackdrop;
+uniform vec2 u_originUv;
+uniform vec2 u_targetUv;
+uniform float u_useCustomPath;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318530;
@@ -83,7 +95,9 @@ float segDist(vec2 p, vec2 a, vec2 b) {
 // Phase 1 (early): soft blurred misty silhouette expanding outward
 // Phase 2 (mid-late): focuses sharply into a pure, crisp translucent artifact phantom (no outline stroke)
 vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
-  vec2 centered = (uv - vec2(0.5, 0.48)) * vec2(aspect, 1.0);
+  // Center of phantom: full-viewport sky backdrop centers slightly toward open sky, card mode stays centered
+  vec2 centerUv = u_fullBackdrop > 0.5 ? vec2(0.46, 0.50) : vec2(0.5, 0.48);
+  vec2 centered = (uv - centerUv) * vec2(aspect, 1.0);
   float dist = length(centered);
 
   // Envelope: quick misty surge in, extended clear manifestation hold, smooth mist fade out
@@ -94,20 +108,24 @@ vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
   // Clarity curve: 0.0 (blurred misty silhouette) -> 1.0 (crisp detailed translucent phantom)
   float clarity = smoothstep(0.18, 0.50, p);
 
-  // Shockwave ring sweeping from top-left artifact across the entire card
-  vec2 origin = vec2(-0.18 * aspect, 0.14);
+  // Shockwave ring sweeping outward from artifact/hero region across the full sky or card
+  vec2 origin = u_fullBackdrop > 0.5
+    ? (vec2(u_targetUv.x - 0.08, 1.0 - u_targetUv.y + 0.12) - vec2(0.5, 0.5)) * vec2(aspect, 1.0)
+    : vec2(-0.18 * aspect, 0.14);
   float waveDist = length((uv - vec2(0.5, 0.5)) * vec2(aspect, 1.0) - origin);
-  float waveR = mix(0.06, 1.55, pow(p, 0.72));
-  float waveBand = exp(-pow((waveDist - waveR) * 14.0, 2.0)) * (1.0 - smoothstep(0.62, 0.95, p));
-  float waveBand2 = exp(-pow((waveDist - (waveR - 0.16)) * 18.0, 2.0)) * smoothstep(0.10, 0.26, p) * (1.0 - smoothstep(0.58, 0.92, p));
+  float waveR = mix(0.06, u_fullBackdrop > 0.5 ? 2.15 : 1.55, pow(p, 0.72));
+  float waveBand = exp(-pow((waveDist - waveR) * (u_fullBackdrop > 0.5 ? 10.5 : 14.0), 2.0)) * (1.0 - smoothstep(0.62, 0.95, p));
+  float waveBand2 = exp(-pow((waveDist - (waveR - 0.18)) * 15.0, 2.0)) * smoothstep(0.10, 0.26, p) * (1.0 - smoothstep(0.58, 0.92, p));
 
   // Air-refraction distortion stronger during early blurred shockwave, settles cleanly when phantom focuses
   vec2 dir = normalize(centered - origin + vec2(0.0001));
   vec2 distort = dir * waveBand * mix(0.036, 0.006, clarity);
 
-  // Full-card expanding phantom scale (0.50 -> 1.04)
-  float phantomScale = mix(0.50, 1.04, 1.0 - pow(1.0 - min(p * 1.18, 1.0), 3.0));
-  vec2 texUv = (uv - vec2(0.5, 0.48) + distort) * vec2(aspect, 1.0) / max(phantomScale, 0.01);
+  // Full-sky / Full-card expanding phantom scale (backdrop scaled down by 1/3 for balanced sky composition)
+  float startScale = u_fullBackdrop > 0.5 ? 0.35 : 0.50;
+  float targetMaxScale = u_fullBackdrop > 0.5 ? 0.82 : 1.04;
+  float phantomScale = mix(startScale, targetMaxScale, 1.0 - pow(1.0 - min(p * 1.18, 1.0), 3.0));
+  vec2 texUv = (uv - centerUv + distort) * vec2(aspect, 1.0) / max(phantomScale, 0.01);
   // Flip Y because WebGL UV y=0 is bottom while PNG/WebP y=0 is top
   texUv = vec2(texUv.x, -texUv.y) * 0.78 + 0.5;
 
@@ -171,8 +189,30 @@ vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
   return vec4(col * borderFade, clamp(alpha * borderFade, 0.0, 0.84));
 }
 
-// ===== MODE 1: PET 3D ORBIT LUMINOUS STARDUST RIBBON =====
+// ===== MODE 1: PET 3D ORBIT / GATE-ROOF BIG-TO-SMALL SWOOP STARDUST RIBBON =====
+vec2 screenUvToPos(vec2 screenUv, float aspect) {
+  return vec2((screenUv.x - 0.5) * aspect, (0.5 - screenUv.y));
+}
+
 vec2 petOrbitPos(float t, float aspect) {
+  if (u_useCustomPath > 0.5) {
+    // Matches the DOM big-to-small camera-swoop from palace gate roof -> close foreground apex -> hero lower-right side
+    vec2 pStart = screenUvToPos(u_originUv, aspect);
+    vec2 pEnd = screenUvToPos(u_targetUv + vec2(0.085, 0.13), aspect);
+    vec2 pApex = mix(pStart, pEnd, 0.45) + vec2(0.06 * aspect, 0.18);
+    float u = clamp(t, 0.0, 1.0);
+    if (u < 0.28) {
+      float q = u / 0.28;
+      float e = 1.0 - pow(1.0 - q, 2.2);
+      return mix(pStart, pApex, e);
+    } else {
+      float q = clamp((u - 0.28) / 0.58, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - q, 2.1);
+      vec2 pCtrl = mix(pApex, pEnd, 0.5) + vec2(-0.14 * aspect, -0.06);
+      float inv = 1.0 - e;
+      return inv * inv * pApex + 2.0 * inv * e * pCtrl + e * e * pEnd;
+    }
+  }
   float theta = t * TAU;
   // Mirrors the pet DOM elliptical orbit around the hero (rests at bottom-right)
   float cx = 0.23 * aspect;
@@ -184,14 +224,14 @@ vec2 petOrbitPos(float t, float aspect) {
 
 vec4 renderPetOrbit(vec2 uv, float p, float aspect) {
   vec2 pos = (uv - 0.5) * vec2(aspect, 1.0);
-  float env = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.88, 1.0, p));
+  float env = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.84, 1.0, p));
   if (env <= 0.001) return vec4(0.0);
 
   vec3 col = vec3(0.0);
   float alpha = 0.0;
 
   // Sample 14 ribbon trail points behind current pet progress p
-  float trailLen = 0.20;
+  float trailLen = u_useCustomPath > 0.5 ? 0.24 : 0.20;
   vec2 prevPt = petOrbitPos(p, aspect);
   for (int i = 1; i <= 14; i++) {
     float frac = float(i) / 14.0;
@@ -199,17 +239,18 @@ vec4 renderPetOrbit(vec2 uv, float p, float aspect) {
     vec2 curPt = petOrbitPos(tp, aspect);
     float d = segDist(pos, prevPt, curPt);
 
-    // Depth factor: brighter & thicker when sweeping in front of hero (second half)
-    float depth = -sin(tp * TAU);
-    float frontBoost = mix(0.45, 1.15, smoothstep(-0.35, 0.35, depth));
-    float width = mix(0.018, 0.003, frac) * frontBoost;
+    // Big-to-small ribbon thickness: thickest near foreground apex (tp ~ 0.28), tapers smoothly toward hero
+    float frontBoost = u_useCustomPath > 0.5
+      ? mix(1.45, 0.65, smoothstep(0.24, 0.85, tp))
+      : mix(0.45, 1.15, smoothstep(-0.35, 0.35, -sin(tp * TAU)));
+    float width = mix(0.020, 0.003, frac) * frontBoost;
     float segGlow = exp(-pow(d / max(width, 0.002), 1.6)) * (1.0 - frac) * frontBoost;
 
     vec3 segColor = mix(vec3(1.0, 0.97, 0.88), mix(u_color1, u_color2, frac), 0.65);
     col += segColor * segGlow * 0.24;
     alpha += segGlow * 0.18;
 
-    // Tiny stardust sparkles shed along the orbit
+    // Tiny stardust sparkles shed along the swoop
     float sparkN = hash(vec2(float(i) * 13.7, floor(p * 32.0)));
     vec2 sparkOffset = vec2(sin(float(i) * 4.3 + p * 12.0), cos(float(i) * 5.7 - p * 10.0)) * 0.028 * frac;
     float sd = length(pos - (curPt + sparkOffset));
@@ -229,14 +270,16 @@ vec4 renderMountFlyIn(vec2 uv, float p, float aspect) {
   vec3 col = vec3(0.0);
   float alpha = 0.0;
 
-  // Phase A (0.18..0.82): Sky-splitting diagonal sword-wind rainbow swooping from upper-right sky
-  float swoopP = clamp((p - 0.18) / 0.62, 0.0, 1.0);
-  float swoopEnv = smoothstep(0.16, 0.28, p) * (1.0 - smoothstep(0.72, 0.94, p));
-  if (swoopEnv > 0.001) {
-    vec2 p0 = vec2(0.46 * aspect, 0.44);
-    vec2 p1 = vec2(0.10 * aspect, 0.08);
-    vec2 p2 = vec2(0.0, -0.05);
+  vec2 p0 = u_useCustomPath > 0.5 ? screenUvToPos(u_originUv, aspect) : vec2(0.46 * aspect, 0.44);
+  vec2 p2 = u_useCustomPath > 0.5 ? screenUvToPos(u_targetUv, aspect) : vec2(0.0, -0.05);
+  vec2 p1 = u_useCustomPath > 0.5
+    ? mix(p0, p2, 0.52) + vec2(0.03 * aspect, 0.12)
+    : vec2(0.10 * aspect, 0.08);
 
+  // Phase A (0.14..0.82): Sky-splitting sword-wind rainbow swooping from palace gate roof to hero
+  float swoopP = clamp((p - 0.14) / 0.66, 0.0, 1.0);
+  float swoopEnv = smoothstep(0.12, 0.24, p) * (1.0 - smoothstep(0.72, 0.94, p));
+  if (swoopEnv > 0.001) {
     float headT = 1.0 - pow(1.0 - swoopP, 2.4);
     vec2 prevPt = (1.0 - headT) * (1.0 - headT) * p0 + 2.0 * (1.0 - headT) * headT * p1 + headT * headT * p2;
 
@@ -245,7 +288,7 @@ vec4 renderMountFlyIn(vec2 uv, float p, float aspect) {
       float t = max(0.0, headT - frac * 0.42);
       vec2 curPt = (1.0 - t) * (1.0 - t) * p0 + 2.0 * (1.0 - t) * t * p1 + t * t * p2;
       float d = segDist(pos, prevPt, curPt);
-      float w = mix(0.036, 0.005, frac);
+      float w = mix(0.032, 0.004, frac);
       float glow = exp(-pow(d / w, 1.55)) * (1.0 - frac * 0.85);
       vec3 c = mix(vec3(1.0, 0.98, 0.92), mix(u_color1, u_color2, frac), 0.62);
       col += c * glow * 0.28 * swoopEnv;
@@ -253,9 +296,10 @@ vec4 renderMountFlyIn(vec2 uv, float p, float aspect) {
       prevPt = curPt;
     }
 
-    // Subtle diagonal wind speed lines across upper sky
+    // Subtle wind speed lines near flight corridor
     float windNoise = fbm(vec2(pos.x * 4.0 + pos.y * 4.0 + p * 8.0, (pos.y - pos.x) * 14.0));
-    float windStreak = smoothstep(0.62, 0.86, windNoise) * exp(-length(pos - vec2(0.15, 0.12)) * 2.2) * swoopEnv * 0.35;
+    vec2 midCorridor = mix(p0, p2, 0.5);
+    float windStreak = smoothstep(0.62, 0.86, windNoise) * exp(-length(pos - midCorridor) * 2.4) * swoopEnv * 0.32;
     col += mix(u_color1, vec3(1.0), 0.5) * windStreak;
     alpha += windStreak * 0.6;
   }
@@ -264,13 +308,13 @@ vec4 renderMountFlyIn(vec2 uv, float p, float aspect) {
   if (p > 0.60) {
     float lp = clamp((p - 0.60) / 0.40, 0.0, 1.0);
     float lEnv = smoothstep(0.0, 0.14, lp) * (1.0 - smoothstep(0.45, 1.0, lp));
-    vec2 footPos = pos - vec2(0.0, -0.23);
+    vec2 footPos = pos - (p2 + vec2(0.0, u_useCustomPath > 0.5 ? -0.17 : -0.18));
     // Perspective-squashed elliptical ring beneath feet
     vec2 ringCoord = vec2(footPos.x, footPos.y * 3.1);
     float r = length(ringCoord);
-    float targetR = mix(0.05, 0.58, pow(lp, 0.7));
-    float ring1 = exp(-pow((r - targetR) * 18.0, 2.0)) * lEnv;
-    float ring2 = exp(-pow((r - targetR * 0.72) * 22.0, 2.0)) * lEnv * 0.55;
+    float targetR = mix(0.04, u_useCustomPath > 0.5 ? 0.34 : 0.58, pow(lp, 0.7));
+    float ring1 = exp(-pow((r - targetR) * 20.0, 2.0)) * lEnv;
+    float ring2 = exp(-pow((r - targetR * 0.72) * 24.0, 2.0)) * lEnv * 0.55;
     vec3 ringC = mix(u_color1, vec3(1.0, 0.96, 0.84), 0.48);
     col += ringC * (ring1 * 0.72 + ring2 * 0.45);
     alpha += (ring1 * 0.62 + ring2 * 0.38);
@@ -308,7 +352,14 @@ function hexToRgb01(hex: string | undefined, fallback: [number, number, number])
   return fallback;
 }
 
-export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(({ event, className = '' }) => {
+export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(({
+  event,
+  className = '',
+  layer = 'all',
+  fullScreenBackdrop = false,
+  launchOriginUv,
+  heroTargetUv,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const glStateRef = useRef<{
     gl: WebGLRenderingContext;
@@ -320,6 +371,10 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
     uColor2: WebGLUniformLocation | null;
     uTex: WebGLUniformLocation | null;
     uHasTex: WebGLUniformLocation | null;
+    uFullBackdrop: WebGLUniformLocation | null;
+    uOriginUv: WebGLUniformLocation | null;
+    uTargetUv: WebGLUniformLocation | null;
+    uUseCustomPath: WebGLUniformLocation | null;
     texCache: Map<string, { tex: WebGLTexture; ready: boolean }>;
   } | null>(null);
 
@@ -389,6 +444,10 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
       uColor2: gl.getUniformLocation(program, 'u_color2'),
       uTex: gl.getUniformLocation(program, 'u_tex'),
       uHasTex: gl.getUniformLocation(program, 'u_hasTex'),
+      uFullBackdrop: gl.getUniformLocation(program, 'u_fullBackdrop'),
+      uOriginUv: gl.getUniformLocation(program, 'u_originUv'),
+      uTargetUv: gl.getUniformLocation(program, 'u_targetUv'),
+      uUseCustomPath: gl.getUniformLocation(program, 'u_useCustomPath'),
       texCache,
     };
 
@@ -419,6 +478,22 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
+    }
+
+    const clearCanvas = () => {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    };
+
+    // Layer filtering: keep backdrop artifact phantom and foreground mount/pet trails cleanly separated!
+    const matchesLayer =
+      layer === 'all' ||
+      (layer === 'backdrop' && event.type === 'artifact_pulse') ||
+      (layer === 'foreground' && (event.type === 'mount_flyin' || event.type === 'pet_orbit'));
+    if (!matchesLayer) {
+      clearCanvas();
+      return;
     }
 
     // Load or reuse artifact texture if needed
@@ -473,11 +548,9 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
     let cancelled = false;
     const frameIntervalMs = 1000 / 32; // Smooth 32 FPS cap for low GPU heat
 
-    const clearCanvas = () => {
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    };
+    const hasCustomPath = Boolean(launchOriginUv && heroTargetUv);
+    const originUv = launchOriginUv ?? [0.58, 0.44];
+    const targetUv = heroTargetUv ?? [0.35, 0.54];
 
     const tick = (now: number) => {
       if (cancelled) return;
@@ -501,6 +574,10 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
         gl.uniform1f(state.uMode, modeNum);
         gl.uniform3f(state.uColor1, c1[0], c1[1], c1[2]);
         gl.uniform3f(state.uColor2, c2[0], c2[1], c2[2]);
+        gl.uniform1f(state.uFullBackdrop, fullScreenBackdrop ? 1.0 : 0.0);
+        gl.uniform2f(state.uOriginUv, originUv[0], originUv[1]);
+        gl.uniform2f(state.uTargetUv, targetUv[0], targetUv[1]);
+        gl.uniform1f(state.uUseCustomPath, hasCustomPath ? 1.0 : 0.0);
 
         if (texEntry && texEntry.ready) {
           gl.activeTexture(gl.TEXTURE0);
@@ -528,7 +605,7 @@ export const HeroCardVfxOverlay: React.FC<HeroCardVfxOverlayProps> = React.memo(
       window.cancelAnimationFrame(rafId);
       clearCanvas();
     };
-  }, [event]);
+  }, [event, layer, fullScreenBackdrop, launchOriginUv, heroTargetUv]);
 
   return (
     <canvas

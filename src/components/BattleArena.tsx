@@ -13,7 +13,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { CHARACTERS } from '../data/characters';
-import { ARENAS, getRealmByIndex, REALM_STAGES, XINMO_ARENA } from '../data/realms';
+import { ARENAS, XINMO_ARENA } from '../data/realms';
+import {
+  bookUnitToGlobalStage,
+  getEnglishTotalStages,
+  getEnglishUnlockedGlobalStage,
+  getMathUnlockedGlobalStage,
+  getTribulationParamsForStage,
+  gradeStageToGlobalMath,
+  MATH_TOTAL_STAGES,
+  WRONG_WORD_MASTER_STREAK,
+} from '../data/stageProgress';
+import { getRetreatBookMeta } from '../data/vocab';
 import { XINMO_PHANTOM_NAME, XINMO_PHANTOM_SKIN } from '../data/xinmoPhantom';
 import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { DemonTrialIntro, DEMON_TRIAL_ART } from './DemonTrialIntro';
@@ -43,8 +54,8 @@ import {
 } from '../engines/questionEngine';
 import { apiClient, type CloudProfilePayload } from '../engines/apiClient';
 import { soundEngine } from '../engines/soundEngine';
-import { loadVocabBook } from '../engines/vocabLoader';
-import { useGameStore } from '../store/useGameStore';
+import { loadClearedStudyWords, loadVocabBook } from '../engines/vocabLoader';
+import { RETREAT_PASS_ACCURACY, useGameStore } from '../store/useGameStore';
 import type {
   ArenaId,
   BattleMode,
@@ -52,8 +63,10 @@ import type {
   CampaignStageConfig,
   FighterAnimState,
   FloatingTextItem,
+  K12BookId,
   MatchSummary,
   MathGradeId,
+  RetreatStageConfig,
   SectTaskStartPayload,
   SubjectId,
   VocabBookId,
@@ -68,6 +81,7 @@ interface BattleArenaProps {
   mathGradeId: MathGradeId;
   arenaId: ArenaId;
   campaignConfig?: CampaignStageConfig | null;
+  retreatConfig?: RetreatStageConfig | null;
   sectTaskConfig?: SectTaskStartPayload | null;
   onExit: () => void;
   onFinish: (summary: MatchSummary) => void;
@@ -87,6 +101,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   mathGradeId,
   arenaId,
   campaignConfig = null,
+  retreatConfig = null,
   sectTaskConfig = null,
   onExit,
   onFinish,
@@ -104,13 +119,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     equippedPetId,
     muted,
     toggleMute,
+    englishCampaign,
     mathCampaign,
     recordWrongWord,
-    recordDemonTrialCorrect,
+    recordWordCorrect,
     saveCampaignCheckpoint,
+    saveRetreatCheckpoint,
     saveMathCheckpoint,
     resetMathCheckpoint,
     clearCampaignUnit,
+    clearRetreatUnit,
     clearMathStage,
     applyMatchRewards,
     authUser,
@@ -132,13 +150,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       equippedPetId: s.equippedPetId,
       muted: s.muted,
       toggleMute: s.toggleMute,
+      englishCampaign: s.englishCampaign,
       mathCampaign: s.mathCampaign,
       recordWrongWord: s.recordWrongWord,
-      recordDemonTrialCorrect: s.recordDemonTrialCorrect,
+      recordWordCorrect: s.recordWordCorrect,
       saveCampaignCheckpoint: s.saveCampaignCheckpoint,
+      saveRetreatCheckpoint: s.saveRetreatCheckpoint,
       saveMathCheckpoint: s.saveMathCheckpoint,
       resetMathCheckpoint: s.resetMathCheckpoint,
       clearCampaignUnit: s.clearCampaignUnit,
+      clearRetreatUnit: s.clearRetreatUnit,
       clearMathStage: s.clearMathStage,
       applyMatchRewards: s.applyMatchRewards,
       authUser: s.authUser,
@@ -150,7 +171,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     }))
   );
 
-  const currentMathStage = mathCampaign?.[mathGradeId]?.unlockedStage ?? 1;
+  const currentMathStage =
+    campaignConfig && subjectId === 'math'
+      ? campaignConfig.unit
+      : Math.max(1, mathCampaign?.[mathGradeId]?.unlockedStage ?? 1);
+  const playerStageBadge =
+    subjectId === 'math'
+      ? `数学 第${getMathUnlockedGlobalStage(mathCampaign)}/${MATH_TOTAL_STAGES}关`
+      : `英语 第${getEnglishUnlockedGlobalStage(englishCampaign)}/${getEnglishTotalStages()}关`;
 
   const { p1Profile, p2Profile } = useMemo(() => {
     const p1SkinId = equippedSkins[equippedCharacterId] ?? 'lin_t1';
@@ -186,6 +214,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         playerCharacterId: equippedCharacterId,
         subjectId,
         campaignConfig,
+        retreatConfig,
         mathGradeId,
         mathStage: currentMathStage,
       });
@@ -193,6 +222,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     return { p1Profile: left, p2Profile: right };
   }, [
     campaignConfig,
+    retreatConfig,
     currentMathStage,
     equippedCharacterId,
     equippedPetId,
@@ -276,6 +306,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const sectIndexRef = useRef<number>(0);
   const sectMetaRef = useRef<{ total: number; isMath: boolean } | null>(null);
   const [sectProgress, setSectProgress] = useState<{ current: number; total: number } | null>(null);
+
+  // 洞府闭关 (Retreat) state (50 words per layer, mid-exit checkpoint supported, >=85% clears layer & awards stones/medal)
+  const retreatWordsRef = useRef<VocabWord[]>([]);
+  const retreatIndexRef = useRef<number>(0);
+  const [retreatProgressState, setRetreatProgressState] = useState<{ current: number; total: number } | null>(null);
 
   // Runtime HP / MP / Shield / Combo
   const [p1State, setP1State] = useState<FighterRuntime>({
@@ -421,10 +456,62 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         return;
       }
 
-      // 1. 应劫而升 (Tribulation): include all campaign mistakes first, pad to >= 20 (scales with realm), 0-tolerance!
+      // 0.5 洞府闭关 (High-Tier Retreat Secret: full or delta, 50 words/layer, >= 85% accuracy to pass)
+      if (mode === 'retreat' && retreatConfig) {
+        const fullBook = await loadVocabBook(retreatConfig.bookId, 0, retreatConfig.scope);
+        const distractorBook = await loadVocabBook(retreatConfig.bookId, 0, 'full');
+        if (cancelled) return;
+
+        let unitWords = fullBook.filter((w) => w.unit === retreatConfig.unit);
+        if (unitWords.length === 0) {
+          const sIdx = (retreatConfig.unit - 1) * 50;
+          unitWords = fullBook.slice(sIdx, sIdx + 50);
+          if (unitWords.length === 0) unitWords = fullBook;
+        }
+
+        const savedCp =
+          storeSnap.retreatProgress?.[retreatConfig.bookId]?.[retreatConfig.scope]?.checkpoints?.[
+            retreatConfig.unit
+          ];
+        const safeStart = Math.min(
+          Math.max(0, retreatConfig.startIndex || savedCp?.resumeIndex || 0),
+          Math.max(0, unitWords.length - 1)
+        );
+        if (savedCp && safeStart > 0) {
+          statsRef.current.p1Correct = Math.max(0, savedCp.correctSoFar || 0);
+          statsRef.current.p1Wrong = Math.max(0, savedCp.wrongSoFar || 0);
+          statsRef.current.wrongWordsThisMatch = [...(savedCp.wrongWordsSoFar ?? [])];
+        }
+
+        retreatWordsRef.current = unitWords;
+        retreatIndexRef.current = safeStart;
+        campaignFullPoolRef.current = distractorBook;
+        setRetreatProgressState({ current: safeStart, total: unitWords.length });
+
+        const totalBossHp = Math.max(20, unitWords.length * 20);
+        const remainingBossHp = Math.max(20, (unitWords.length - safeStart) * 20);
+        setP2State({
+          hp: remainingBossHp,
+          maxHp: totalBossHp,
+          mp: 0,
+          shield: 0,
+          combo: 0,
+        });
+
+        providerRef.current = createEnglishQuestionProvider(retreatConfig.bookId, distractorBook);
+        setLoadedWordCount(unitWords.length);
+        setVocabReady(true);
+        return;
+      }
+
+      // 1. 应劫而升 (Tribulation): include all campaign mistakes first, pad ONLY from cleared campaign + retreat units!
       if (mode === 'tribulation') {
-        const curRealm = getRealmByIndex(realmIndex);
-        const minCount = Math.max(20, curRealm.tribulationQuestionCount);
+        const curFrontierStage =
+          subjectId === 'math'
+            ? getMathUnlockedGlobalStage(storeSnap.mathCampaign)
+            : getEnglishUnlockedGlobalStage(storeSnap.englishCampaign);
+        const tribParams = getTribulationParamsForStage(subjectId, curFrontierStage);
+        const minCount = Math.max(20, tribParams.questionCount);
 
         if (subjectId === 'math') {
           const seenIds = new Set<string>();
@@ -465,7 +552,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
         const coreBook: Exclude<VocabBookId, 'wrong_words'> =
           bookId === 'wrong_words' ? 'primary' : bookId;
-        const fullBook = await loadVocabBook(coreBook, 0);
+        const [fullBook, clearedStudyWords] = await Promise.all([
+          loadVocabBook(coreBook, 0),
+          loadClearedStudyWords(storeSnap.englishCampaign, storeSnap.retreatProgress),
+        ]);
         if (cancelled) return;
 
         // Deduplicated wrong words from campaign/battles first!
@@ -484,22 +574,34 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
         }
 
-        // Shuffle wrongPool, then pad from fullBook up to at least minCount (>= 20)
+        // Shuffle wrongPool, then pad strictly from cleared K-12 units + cleared Retreat units!
         const shuffledWrong = [...wrongPool].sort(() => Math.random() - 0.5);
         const targetTotal = Math.max(minCount, shuffledWrong.length);
         const queue: VocabWord[] = [...shuffledWrong];
-        const padCandidates = fullBook
+        const clearedPadCandidates = clearedStudyWords
           .filter((w) => !seenIds.has(w.id))
           .sort(() => Math.random() - 0.5);
-        for (const w of padCandidates) {
+        for (const w of clearedPadCandidates) {
           if (queue.length >= targetTotal) break;
           seenIds.add(w.id);
           queue.push(w);
         }
-        // Fallback if book is somehow smaller than targetTotal
+        // Extreme fallback ONLY when player has 0 cleared units (e.g., dev quick-test): use Unit 1 of selected book
+        if (queue.length < targetTotal) {
+          const unit1Fallback = fullBook
+            .filter((w) => (w.unit ?? 1) === 1 && !seenIds.has(w.id))
+            .sort(() => Math.random() - 0.5);
+          for (const w of unit1Fallback) {
+            if (queue.length >= targetTotal) break;
+            seenIds.add(w.id);
+            queue.push(w);
+          }
+        }
+        // Loop over already-chosen studied words if still shorter than targetTotal (never pull unstudied higher units!)
         let loopIdx = 0;
-        while (queue.length < targetTotal && fullBook.length > 0) {
-          queue.push(fullBook[loopIdx % fullBook.length]);
+        const repeatBase = queue.length > 0 ? [...queue] : fullBook.slice(0, 50);
+        while (queue.length < targetTotal && repeatBase.length > 0) {
+          queue.push(repeatBase[loopIdx % repeatBase.length]);
           loopIdx++;
         }
 
@@ -627,7 +729,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         campaignIndexRef.current = safeStart;
         setCampaignProgress({ current: safeStart, total: unitWords.length });
 
-        const savedCp = storeSnap.englishCampaign?.[campaignConfig.bookId]?.checkpoints?.[campaignConfig.unit];
+        const savedCp =
+          storeSnap.englishCampaign?.[campaignConfig.bookId as K12BookId]?.checkpoints?.[
+            campaignConfig.unit
+          ];
         if (!campaignConfig.retryWrongWords?.length && savedCp?.isManualExit) {
           const restoredWrong = Math.min(CAMPAIGN_MAX_WRONG - 1, Math.max(0, savedCp.wrongCount ?? 0));
           statsRef.current.p1Wrong = restoredWrong;
@@ -682,6 +787,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     mathGradeId,
     mode,
     realmIndex,
+    retreatConfig,
     sectTaskConfig,
     selectedUnit,
     subjectId,
@@ -689,6 +795,27 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
   const saveMidCampaignProgress = useCallback(() => {
     if (phaseRef.current === 'ended' || savedMidExitRef.current) return;
+
+    // 洞府闭关中途退出断点保存
+    if (mode === 'retreat' && retreatConfig && retreatWordsRef.current.length > 0) {
+      const curIdx = retreatIndexRef.current;
+      const totalW = retreatWordsRef.current.length;
+      if (curIdx > 0 || statsRef.current.p1Wrong > 0 || statsRef.current.p1Correct > 0) {
+        const clampedIdx = Math.min(curIdx, totalW - 1);
+        const curWord = retreatWordsRef.current[clampedIdx];
+        savedMidExitRef.current = true;
+        saveRetreatCheckpoint(retreatConfig.bookId, retreatConfig.scope, retreatConfig.unit, {
+          resumeIndex: clampedIdx,
+          totalWords: totalW,
+          correctSoFar: statsRef.current.p1Correct,
+          wrongSoFar: statsRef.current.p1Wrong,
+          wrongWordsSoFar: [...statsRef.current.wrongWordsThisMatch],
+          lastWord: curWord?.word,
+          lastMeaning: curWord?.meaning,
+        });
+      }
+      return;
+    }
 
     // English single-player campaign mid-exit checkpoint
     if (campaignConfig && mode === 'ai' && subjectId === 'english' && campaignWordsRef.current.length > 0) {
@@ -710,7 +837,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }
         if (remaining.length > 0) {
           savedMidExitRef.current = true;
-          saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+          saveCampaignCheckpoint(campaignConfig.bookId as K12BookId, campaignConfig.unit, {
             resumeIndex: 0,
             failedWord: remaining[0].word,
             failedMeaning: remaining[0].meaning,
@@ -728,7 +855,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         const clampedIdx = Math.min(curIdx, totalW - 1);
         const curWord = campaignWordsRef.current[clampedIdx];
         savedMidExitRef.current = true;
-        saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+        saveCampaignCheckpoint(campaignConfig.bookId as K12BookId, campaignConfig.unit, {
           resumeIndex: clampedIdx,
           failedWord: curWord.word,
           failedMeaning: curWord.meaning,
@@ -786,7 +913,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         });
       }
     }
-  }, [campaignConfig, mathGradeId, mode, saveCampaignCheckpoint, saveMathCheckpoint, subjectId]);
+  }, [
+    campaignConfig,
+    mathGradeId,
+    mode,
+    retreatConfig,
+    saveCampaignCheckpoint,
+    saveMathCheckpoint,
+    saveRetreatCheckpoint,
+    subjectId,
+  ]);
 
   const handleExitBattle = useCallback(() => {
     saveMidCampaignProgress();
@@ -880,7 +1016,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       const isMathSubject = provider.subjectId === 'math';
       const executeMode = isMathSubject ? 'math_execute' : 'spell_execute';
       let q: BattleQuestion;
-      if (mode === 'sect_task' && sectMetaRef.current) {
+      if (mode === 'retreat' && retreatConfig && retreatWordsRef.current.length > 0) {
+        const idx = Math.min(retreatIndexRef.current, retreatWordsRef.current.length - 1);
+        const targetWord = retreatWordsRef.current[idx];
+        setRetreatProgressState({ current: idx, total: retreatWordsRef.current.length });
+        q = buildEnglishQuestionForWord(
+          targetWord,
+          campaignFullPoolRef.current,
+          shouldSpell ? 'spell_execute' : undefined
+        );
+      } else if (mode === 'sect_task' && sectMetaRef.current) {
         const meta = sectMetaRef.current;
         const idx = sectIndexRef.current;
         setSectProgress({ current: Math.min(idx, meta.total - 1), total: meta.total });
@@ -1004,7 +1149,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         }, aiPick.delayMs);
       }
     },
-    [campaignConfig, mode, p2Profile, questionPreference, sectTaskConfig]
+    [campaignConfig, mode, p2Profile, questionPreference, retreatConfig, sectTaskConfig]
   );
 
   // Kick off round 1 as soon as vocab finishes loading
@@ -1037,7 +1182,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (statsRef.current.p1FastestMs === null || ans1.elapsedMs < statsRef.current.p1FastestMs) {
           statsRef.current.p1FastestMs = ans1.elapsedMs;
         }
-        if (mode === 'sect_task' && sectMetaRef.current) {
+        if (mode === 'retreat' && retreatWordsRef.current.length > 0) {
+          const nextIdx = retreatIndexRef.current + 1;
+          retreatIndexRef.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (retreatWordsRef.current.length - nextIdx) * 20);
+        } else if (mode === 'sect_task' && sectMetaRef.current) {
           const nextIdx = sectIndexRef.current + 1;
           sectIndexRef.current = nextIdx;
           campaignTargetBossHp = Math.max(0, (sectMetaRef.current.total - nextIdx) * 20);
@@ -1063,11 +1212,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             (CAMPAIGN_MAX_WRONG - statsRef.current.p1Wrong) * 50
           );
         }
-        if (mode === 'demon_trial') {
-          const exorcised = recordDemonTrialCorrect(q.sourceWord.id);
-          if (exorcised) {
-            setExorcisedNotice(`已斩除心魔：「${q.sourceWord.word}」移出错词剑冢！`);
-            const et = window.setTimeout(() => setExorcisedNotice(null), 2200);
+        // 全场景答对错题计次（渡劫、心魔试炼、单人闯关、副本闯关答对均 +1，连续 3 次自动移入「已斩错题列表」）
+        if (mode !== 'local_pvp') {
+          const archived = recordWordCorrect(q.sourceWord.id);
+          if (archived) {
+            setExorcisedNotice(
+              `已连对 ${WRONG_WORD_MASTER_STREAK} 次：「${q.sourceWord.word}」移入已斩错题列表！`
+            );
+            const et = window.setTimeout(() => setExorcisedNotice(null), 2400);
             stageTimeoutsRef.current.push(et);
           }
         }
@@ -1105,7 +1257,12 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           statsRef.current.wrongWordsThisMatch.push(q.sourceWord);
         }
         recordWrongWord(q.sourceWord, userAnswerText);
-        if (mode === 'sect_task' && sectMetaRef.current) {
+        if (mode === 'retreat' && retreatWordsRef.current.length > 0) {
+          const nextIdx = retreatIndexRef.current + 1;
+          retreatIndexRef.current = nextIdx;
+          campaignTargetBossHp = Math.max(0, (retreatWordsRef.current.length - nextIdx) * 20);
+          campaignTargetP1Hp = Math.max(20, p1Ref.current.hp - 10);
+        } else if (mode === 'sect_task' && sectMetaRef.current) {
           const nextIdx = sectIndexRef.current + 1;
           sectIndexRef.current = nextIdx;
           campaignTargetBossHp = Math.max(0, (sectMetaRef.current.total - nextIdx) * 20);
@@ -1137,7 +1294,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               totalWords: totalW,
             };
             campaignFailRef.current = cp;
-            saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, cp);
+            saveCampaignCheckpoint(campaignConfig.bookId as K12BookId, campaignConfig.unit, cp);
             campaignTargetP1Hp = 0;
             campaignInstantFail = true;
           } else {
@@ -1207,7 +1364,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             if (remainingWrong.length > 0) {
               // 本轮虽未触发 4 错失败，但仍有错题：不通关，保存待清错题并要求复闯清剿！
               stageNeedsWrongRetry = true;
-              saveCampaignCheckpoint(campaignConfig.bookId, campaignConfig.unit, {
+              saveCampaignCheckpoint(campaignConfig.bookId as K12BookId, campaignConfig.unit, {
                 resumeIndex: 0,
                 failedWord: remainingWrong[0].word,
                 failedMeaning: remainingWrong[0].meaning,
@@ -1227,8 +1384,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 bossName: p2Profile.boss?.name,
               };
             } else {
-              const { nextUnlocked, isFirstClear } = clearCampaignUnit(
-                campaignConfig.bookId,
+              const { isFirstClear, globalStage } = clearCampaignUnit(
+                campaignConfig.bookId as K12BookId,
                 campaignConfig.unit,
                 campaignConfig.maxUnits
               );
@@ -1236,12 +1393,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 subjectId: 'english',
                 bookId: campaignConfig.bookId,
                 unit: campaignConfig.unit,
+                globalStage,
                 maxUnits: campaignConfig.maxUnits,
                 totalWords: totalW,
                 cleared: true,
                 unlockedTribulation: isFirstClear,
-                nextUnitUnlocked:
-                  campaignConfig.unit < campaignConfig.maxUnits ? nextUnlocked : undefined,
                 bossName: p2Profile.boss?.name,
               };
             }
@@ -1256,6 +1412,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               subjectId: 'english',
               bookId: campaignConfig.bookId,
               unit: campaignConfig.unit,
+              globalStage:
+                campaignConfig.globalStage ??
+                bookUnitToGlobalStage(campaignConfig.bookId as K12BookId, campaignConfig.unit),
               maxUnits: campaignConfig.maxUnits,
               totalWords: totalW,
               cleared: false,
@@ -1267,6 +1426,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
         } else if (mathCampaignRef.current && mode === 'ai') {
           const mc = mathCampaignRef.current;
+          const mathGlobalStage = gradeStageToGlobalMath(mathGradeId, mc.stage);
           if (isWin) {
             const remainingWrongQs = [...mathWrongQuestionsRef.current];
             if (remainingWrongQs.length > 0) {
@@ -1285,6 +1445,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 bookId: 'primary',
                 mathGradeId,
                 unit: mc.stage,
+                globalStage: mathGlobalStage,
                 maxUnits: 10,
                 totalWords: mc.total,
                 cleared: false,
@@ -1294,17 +1455,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 bossName: p2Profile.boss?.name,
               };
             } else {
-              const { nextUnlocked, isFirstClear } = clearMathStage(mathGradeId, mc.stage, 10);
+              const { isFirstClear, globalStage } = clearMathStage(mathGradeId, mc.stage, 10);
               campaignInfo = {
                 subjectId: 'math',
                 bookId: 'primary',
                 mathGradeId,
                 unit: mc.stage,
+                globalStage,
                 maxUnits: 10,
                 totalWords: mc.total,
                 cleared: true,
                 unlockedTribulation: isFirstClear,
-                nextUnitUnlocked: mc.stage < 10 ? nextUnlocked : undefined,
                 bossName: p2Profile.boss?.name,
               };
             }
@@ -1315,6 +1476,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               bookId: 'primary',
               mathGradeId,
               unit: mc.stage,
+              globalStage: mathGlobalStage,
               maxUnits: 10,
               totalWords: mc.total,
               cleared: false,
@@ -1323,58 +1485,121 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           }
         }
 
-        const effectiveWin = isWin && !stageNeedsWrongRetry;
-        const beforeRealm = getRealmByIndex(useGameStore.getState().realmIndex);
+        let retreatInfo: MatchSummary['retreatInfo'] = undefined;
+        let retreatPassed = false;
+        let retreatStones = 0;
+        if (mode === 'retreat' && retreatConfig && retreatWordsRef.current.length > 0) {
+          const totalW = retreatWordsRef.current.length;
+          const totalAnswered = Math.max(1, statsRef.current.p1Correct + statsRef.current.p1Wrong);
+          const acc = Math.round((statsRef.current.p1Correct / totalAnswered) * 100);
+          const meta = getRetreatBookMeta(retreatConfig.bookId);
+          const res = clearRetreatUnit(
+            retreatConfig.bookId,
+            retreatConfig.scope,
+            retreatConfig.unit,
+            retreatConfig.maxUnits,
+            acc
+          );
+          retreatPassed = res.passed;
+          retreatStones = res.stonesAwarded;
+          retreatInfo = {
+            bookId: retreatConfig.bookId,
+            bookName: meta.name,
+            scope: retreatConfig.scope,
+            unit: retreatConfig.unit,
+            maxUnits: retreatConfig.maxUnits,
+            totalWords: totalW,
+            accuracy: acc,
+            passAccuracy: RETREAT_PASS_ACCURACY,
+            passed: res.passed,
+            isFirstClear: res.isFirstClear,
+            stonesAwarded: res.stonesAwarded,
+            ticketsAwarded: res.ticketsAwarded,
+            nextUnitUnlocked:
+              res.passed && retreatConfig.unit < retreatConfig.maxUnits
+                ? res.nextUnlocked
+                : undefined,
+            unlockedMedalNow: res.unlockedMedalNow,
+          };
+        }
+
+        const effectiveWin = mode === 'retreat' ? retreatPassed : isWin && !stageNeedsWrongRetry;
         // Winning awards ONLY Spirit Stones (NO EXP); losing or incomplete wrong-retry awards 0 stones!
         const baseStones = !effectiveWin
           ? 0
-          : mode === 'local_pvp'
-            ? 30
-            : mode === 'tribulation'
-              ? 80 + statsRef.current.p1MaxCombo * 5
-              : campaignConfig || mathCampaignRef.current
-                ? 80 + statsRef.current.p1MaxCombo * 4
-                : 55 + statsRef.current.p1MaxCombo * 4;
+          : mode === 'retreat'
+            ? retreatStones
+            : mode === 'local_pvp'
+              ? 30
+              : mode === 'tribulation'
+                ? 80 + statsRef.current.p1MaxCombo * 5
+                : campaignConfig || mathCampaignRef.current
+                  ? 80 + statsRef.current.p1MaxCombo * 4
+                  : 55 + statsRef.current.p1MaxCombo * 4;
 
         const rewardRes =
-          mode === 'local_pvp' || mode === 'sect_task'
-            ? { brokeThroughTo: undefined, failCountAfter: 0, cooldownUntil: null }
+          mode === 'local_pvp' || mode === 'sect_task' || mode === 'retreat'
+            ? {
+                brokeThroughTo: undefined,
+                failCountAfter: 0,
+                cooldownUntil: null,
+                unlockedGlobalStage: undefined,
+                clearedGlobalStage: undefined,
+                bonusTickets: 0,
+              }
             : applyMatchRewards({
                 won: effectiveWin,
                 stonesGained: baseStones,
                 maxCombo: statsRef.current.p1MaxCombo,
                 isTribulation: mode === 'tribulation',
+                subjectId,
               });
 
-        const afterRealm = getRealmByIndex(useGameStore.getState().realmIndex);
         const totalTribStones = rewardRes.brokeThroughTo ? baseStones + 120 : baseStones;
+        const totalSubjStages = subjectId === 'math' ? MATH_TOTAL_STAGES : getEnglishTotalStages();
+        const subjPrefix = subjectId === 'math' ? '小学数学' : '英语';
+        const clearedGlobal = rewardRes.clearedGlobalStage ?? 1;
+        const unlockedGlobal = rewardRes.unlockedGlobalStage ?? Math.min(totalSubjStages, clearedGlobal + 1);
+        const crossedMajorTier =
+          (subjectId === 'english' && (clearedGlobal === 35 || clearedGlobal === 98)) ||
+          (subjectId === 'math' && (clearedGlobal === 10 || clearedGlobal === 20));
+
         const tribulationInfo =
           mode === 'tribulation'
             ? {
+                subjectId,
                 passed: isWin,
                 totalQuestions: tribulationMetaRef.current?.total ?? 20,
                 wrongIncludedCount: tribulationMetaRef.current?.wrongIncludedCount ?? 0,
                 failCountAfter: rewardRes.failCountAfter ?? 0,
                 cooldownUntil: rewardRes.cooldownUntil ?? null,
                 newRealmName: rewardRes.brokeThroughTo,
+                unlockedGlobalStage: unlockedGlobal,
               }
             : undefined;
 
         const breakthroughInfo =
           mode === 'tribulation' && isWin && rewardRes.brokeThroughTo
             ? {
-                oldRealmName: beforeRealm.fullName,
-                newRealmName: afterRealm.fullName,
-                oldRealmGradient: beforeRealm.badgeGradient,
-                newRealmGradient: afterRealm.badgeGradient,
-                oldRealmTitle: beforeRealm.title,
-                newRealmTitle: afterRealm.title,
-                isMajorAscend: beforeRealm.majorIndex !== afterRealm.majorIndex,
-                realmStep: afterRealm.index + 1,
-                totalRealmSteps: REALM_STAGES.length,
+                oldRealmName: `${subjPrefix} · 第 ${clearedGlobal} 关`,
+                newRealmName: `${subjPrefix} · 第 ${unlockedGlobal} 关`,
+                oldRealmGradient: 'from-cyan-400 to-blue-400',
+                newRealmGradient: 'from-amber-300 via-yellow-300 to-fuchsia-400',
+                newRealmTitle: crossedMajorTier ? '跨越新学段 · 启封新篇' : '渡劫大捷 · 解锁新关',
+                subjectId,
+                clearedGlobalStage: clearedGlobal,
+                unlockedGlobalStage: unlockedGlobal,
+                totalSubjectStages: totalSubjStages,
+                isMajorAscend: crossedMajorTier,
+                realmStep: unlockedGlobal,
+                totalRealmSteps: totalSubjStages,
                 tribulationQuestionsCleared: tribulationMetaRef.current?.total ?? 20,
                 bonusStones: totalTribStones,
-                unlockNote: afterRealm.unlockNote,
+                bonusTickets: rewardRes.bonusTickets ?? 0,
+                unlockNote:
+                  (rewardRes.bonusTickets ?? 0) > 0
+                    ? `恭喜额外获赠 +${rewardRes.bonusTickets} 张天机签！现可继续挑战【${subjPrefix} 第 ${unlockedGlobal} 关】`
+                    : `已正式解锁【${subjPrefix} 第 ${unlockedGlobal} 关】，剑指更高试炼！`,
               }
             : undefined;
 
@@ -1455,7 +1680,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
 
           onFinish({
             mode,
-            winner,
+            winner: mode === 'retreat' ? (retreatPassed ? 'p1' : 'p2') : winner,
             totalRounds: roundNum,
             p1Correct: statsRef.current.p1Correct,
             p1Wrong: statsRef.current.p1Wrong,
@@ -1471,6 +1696,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             opponentRealm: p2Profile.boss ? p2Profile.boss.difficultyLabel : p2Profile.realm.fullName,
             campaignInfo,
             tribulationInfo,
+            retreatInfo,
           });
         }, mode === 'tribulation' && winner === 'p2' ? 1420 : 1250);
         stageTimeoutsRef.current.push(endT);
@@ -1520,7 +1746,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           stageTimeoutsRef.current.push(nextT);
           return;
         }
-        if (mode === 'sect_task' && campaignTargetBossHp === 0) {
+        if ((mode === 'sect_task' || mode === 'retreat') && campaignTargetBossHp === 0) {
           curP2 = { ...curP2, hp: 0 };
           setP1State(curP1);
           setP2State(curP2);
@@ -1761,6 +1987,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       applyMatchRewards,
       campaignConfig,
       clearCampaignUnit,
+      clearRetreatUnit,
       clearMathStage,
       isGuestLocked,
       mathGradeId,
@@ -1770,15 +1997,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       p1Profile,
       p2Profile,
       pushFloatingText,
-      recordDemonTrialCorrect,
+      recordWordCorrect,
       recordWrongWord,
       resetMathCheckpoint,
+      retreatConfig,
       roundNum,
       saveCampaignCheckpoint,
       saveMathCheckpoint,
       saveMidCampaignProgress,
       sectTaskConfig,
       startNextRound,
+      subjectId,
       triggerShake,
     ]
   );
@@ -2188,9 +2417,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r ${p1Profile.realm.badgeGradient} text-slate-950 shrink-0 shadow`}
+                  className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-gradient-to-r from-cyan-400 to-sky-300 text-slate-950 shrink-0 shadow"
                 >
-                  {p1Profile.realm.fullName}
+                  {playerStageBadge}
                 </span>
                 <span className="font-serif-sc font-bold text-sm md:text-base truncate text-white">
                   {p1Profile.displayName}
@@ -2257,21 +2486,23 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
               <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-amber-400/40 text-xs font-serif-sc font-bold text-amber-300 shadow whitespace-nowrap">
-                {mode === 'sect_task' && sectTaskConfig && sectProgress
-                  ? `🏛 ${sectTaskConfig.title} · ${sectProgress.current + 1}/${sectProgress.total} 题 · 达标 ≥${sectTaskConfig.passAccuracy}%`
+                {mode === 'retreat' && retreatConfig && retreatProgressState
+                  ? `🔥 ${getRetreatBookMeta(retreatConfig.bookId).tag}副本(${retreatConfig.scope === 'delta' ? '仅新增' : '全量'}) · 第${retreatConfig.unit}层 · ${retreatProgressState.current + 1}/${retreatProgressState.total} 题 · ≥${RETREAT_PASS_ACCURACY}%过关`
+                  : mode === 'sect_task' && sectTaskConfig && sectProgress
+                    ? `🏛 ${sectTaskConfig.title} · ${sectProgress.current + 1}/${sectProgress.total} 题 · 达标 ≥${sectTaskConfig.passAccuracy}%`
                   : mode === 'tribulation' && tribulationProgress
-                  ? `⚡ 应劫而升 · ${tribulationProgress.current + 1}/${tribulationProgress.total} 题${tribulationProgress.wrongIncluded > 0 ? `（含${tribulationProgress.wrongIncluded}错题）` : ''}`
+                  ? `⚡ ${subjectId === 'math' ? '数学' : '英语'}渡劫 · ${tribulationProgress.current + 1}/${tribulationProgress.total} 题${tribulationProgress.wrongIncluded > 0 ? `（含${tribulationProgress.wrongIncluded}错题）` : ''}`
                   : campaignConfig && subjectId === 'english' && campaignProgress
-                    ? `第 ${campaignConfig.unit} 关${campaignConfig.retryWrongWords?.length ? ' · 错题清剿' : ''} · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                    ? `第 ${campaignConfig.globalStage ?? bookUnitToGlobalStage(campaignConfig.bookId as K12BookId, campaignConfig.unit)} 关${campaignConfig.retryWrongWords?.length ? ' · 错题清剿' : ''} · ${campaignProgress.current + 1}/${campaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
                     : mathCampaignProgress
-                      ? `第 ${mathCampaignProgress.stage} 关${campaignConfig?.retryMathQuestions?.length ? ' · 错题清剿' : ''} · ${mathCampaignProgress.current + 1}/${mathCampaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
+                      ? `第 ${gradeStageToGlobalMath(mathGradeId, mathCampaignProgress.stage)} 关${campaignConfig?.retryMathQuestions?.length ? ' · 错题清剿' : ''} · ${mathCampaignProgress.current + 1}/${mathCampaignProgress.total} 题 · 失误 ${campaignWrongCount}/${CAMPAIGN_MAX_WRONG}`
                       : `第 ${roundNum} 回合`}
               </div>
               <button
                 onClick={handleExitBattle}
                 title={
-                  (campaignConfig && subjectId === 'english') || mathCampaignProgress
-                    ? '退出战斗（自动保存当前闯关进度）'
+                  (campaignConfig && subjectId === 'english') || mathCampaignProgress || mode === 'retreat'
+                    ? '退出战斗（自动保存当前进度）'
                     : '退出战斗'
                 }
                 className="p-1.5 rounded-lg bg-slate-800/80 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 border border-slate-700/70 transition cursor-pointer"

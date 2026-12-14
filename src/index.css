@@ -389,3 +389,403 @@ html.app-paused *::after {
   }
 }
 
+/* ============================================================
+   2.5D 青黛暮金仙宫首页 & 玉石太极云台 & 3D 透视斜角横幅
+   ============================================================ */
+@keyframes lobby-cloud-drift-a {
+  0%, 100% { transform: translate3d(-3%, 0, 0) scale(1.04); }
+  50% { transform: translate3d(3%, -1.5%, 0) scale(1.09); }
+}
+@keyframes lobby-cloud-drift-b {
+  0%, 100% { transform: translate3d(2.5%, 0.5%, 0) scale(1.06); }
+  50% { transform: translate3d(-2.5%, -1%, 0) scale(1.02); }
+}
+.anim-lobby-cloud-a {
+  animation: lobby-cloud-drift-a 26s ease-in-out infinite;
+  will-change: transform;
+}
+.anim-lobby-cloud-b {
+  animation: lobby-cloud-drift-b 34s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes lobby-crane-glide {
+  0% {
+    transform: translate3d(-14vw, 4vh, 0) scale(var(--crane-scale, 1)) rotate(-4deg);
+    opacity: 0;
+  }
+  8% { opacity: var(--crane-alpha, 0.88); }
+  50% {
+    transform: translate3d(52vw, -3.5vh, 0) scale(var(--crane-scale, 1)) rotate(2deg);
+    opacity: var(--crane-alpha, 0.88);
+  }
+  92% { opacity: var(--crane-alpha, 0.88); }
+  100% {
+    transform: translate3d(114vw, -9vh, 0) scale(var(--crane-scale, 1)) rotate(-2deg);
+    opacity: 0;
+  }
+}
+.anim-lobby-crane {
+  animation: lobby-crane-glide var(--crane-dur, 28s) linear var(--crane-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes lobby-mote-float {
+  0% { transform: translate3d(0, 18px, 0) scale(0.6); opacity: 0; }
+  20% { opacity: 0.78; }
+  80% { opacity: 0.52; }
+  100% { transform: translate3d(14px, -110px, 0) scale(1.1); opacity: 0; }
+}
+.anim-lobby-mote {
+  animation: lobby-mote-float var(--mote-dur, 7.5s) ease-in-out var(--mote-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes taiji-pedestal-spin {
+  from { transform: rotateX(71deg) rotateZ(0deg); }
+  to { transform: rotateX(71deg) rotateZ(360deg); }
+}
+.anim-taiji-spin {
+  animation: taiji-pedestal-spin 36s linear infinite;
+  will-change: transform;
+}
+
+/* 右侧真 3D 环绕透视浮空立体牌匾横幅组（每张卡片独立 perspective，彻底避免 preserve-3d 负 Z 导致点击失效） */
+.lobby-banner-stage {
+  position: relative;
+  z-index: 30;
+}
+
+.lobby-banner-3d {
+  position: relative;
+  transform: perspective(960px) rotateY(-15deg) rotateX(1.5deg);
+  transform-origin: right center;
+  --slab-rim: rgba(253, 224, 71, 0.36);
+  --slab-body: rgba(5, 16, 30, 0.94);
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.28),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.35),
+    -2px 3px 0 var(--slab-rim),
+    -5px 7px 0 var(--slab-body),
+    -7px 9px 0 rgba(253, 224, 71, 0.16),
+    -14px 20px 32px rgba(2, 6, 16, 0.78);
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease,
+    filter 0.28s ease;
+  will-change: transform, box-shadow;
+}
+
+.lobby-banner-3d::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.22) 44%,
+    rgba(253, 230, 138, 0.18) 50%,
+    transparent 66%
+  );
+  transform: translateX(-125%);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 15;
+}
+
+.lobby-banner-3d:hover {
+  transform: perspective(960px) rotateY(-7deg) rotateX(0deg) translate3d(-8px, -3px, 18px);
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.42),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.25),
+    -3px 4px 0 var(--slab-rim),
+    -8px 10px 0 var(--slab-body),
+    -10px 12px 0 rgba(253, 224, 71, 0.26),
+    -20px 28px 42px rgba(2, 6, 16, 0.88);
+  filter: brightness(1.07);
+}
+
+.lobby-banner-3d:hover::after {
+  transform: translateX(125%);
+}
+
+.lobby-banner-3d:active {
+  transform: perspective(960px) rotateY(-12deg) rotateX(1deg) translate3d(-2px, 1px, 6px) scale(0.99);
+}
+
+/* 立体卡片内的大字悬浮立体投影 */
+.lobby-title-3d {
+  text-shadow:
+    0 2px 0 rgba(4, 10, 20, 0.92),
+    2px 4px 0 rgba(4, 10, 20, 0.65),
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+/* 各色 3D 牌匾侧面厚度配色 */
+.lobby-slab-cyan { --slab-rim: rgba(103, 232, 249, 0.55); --slab-body: #062138; }
+.lobby-slab-amber { --slab-rim: rgba(252, 211, 77, 0.58); --slab-body: #331907; }
+.lobby-slab-emerald { --slab-rim: rgba(110, 231, 183, 0.52); --slab-body: #052622; }
+.lobby-slab-gold { --slab-rim: rgba(253, 224, 71, 0.75); --slab-body: #3b1742; }
+.lobby-slab-crimson { --slab-rim: rgba(253, 186, 116, 0.52); --slab-body: #381108; }
+.lobby-slab-purple { --slab-rim: rgba(232, 121, 249, 0.5); --slab-body: #240d3a; }
+.lobby-slab-slate { --slab-rim: rgba(148, 163, 184, 0.35); --slab-body: #0a1526; }
+
+@media (max-width: 1023px) {
+  .lobby-banner-stage {
+    perspective: none;
+  }
+  .lobby-banner-3d,
+  .lobby-banner-3d:hover,
+  .lobby-banner-3d:active {
+    transform: none;
+  }
+}
+
+/* ============================================================
+   战斗失败 · 绯红赤焰「失败」纹章牌匾动效
+   ============================================================ */
+@keyframes defeat-crest-slam {
+  0% { opacity: 0; transform: scale(1.26) translateY(-18px); filter: brightness(1.6) blur(5px); }
+  58% { opacity: 1; transform: scale(0.97) translateY(3px); filter: brightness(1.12) blur(0); }
+  78% { transform: scale(1.02) translateY(-1px); filter: brightness(1); }
+  100% { opacity: 1; transform: scale(1) translateY(0); filter: brightness(1); }
+}
+.anim-defeat-slam {
+  animation: defeat-crest-slam 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+@keyframes defeat-shockwave {
+  0% { opacity: 0.78; transform: scale(0.45); }
+  100% { opacity: 0; transform: scale(1.85); }
+}
+.anim-defeat-shockwave {
+  animation: defeat-shockwave 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+@keyframes defeat-flame-breathe {
+  0%, 100% { opacity: 0.72; transform: scale(0.97); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+.anim-defeat-flame {
+  animation: defeat-flame-breathe 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes defeat-ember-rise {
+  0% { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.5); }
+  22% { opacity: 0.95; }
+  78% { opacity: 0.65; }
+  100% { opacity: 0; transform: translate3d(var(--ember-dx, 14px), -96px, 0) scale(1.1); }
+}
+.anim-defeat-ember {
+  animation: defeat-ember-rise var(--ember-dur, 2.8s) ease-out var(--ember-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-lobby-cloud-a,
+  .anim-lobby-cloud-b,
+  .anim-lobby-crane,
+  .anim-lobby-mote,
+  .anim-taiji-spin,
+  .anim-defeat-flame,
+  .anim-defeat-ember,
+  .anim-gourd-sway,
+  .anim-vine-rainbow,
+  .anim-zhulong-3d-emerge,
+  .anim-zhulong-void-rift,
+  .anim-zhulong-beam-strike,
+  .anim-orb-ignite-ring,
+  .anim-orb-float,
+  .anim-orb-spark,
+  .anim-scenic-float,
+  .anim-trib-lightning,
+  .anim-trib-token-pulse,
+  .anim-gate-flare {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   烛龙吐息点亮龙珠 · 3D 破屏浮现 + 贯珠龙息光柱 + 燃焰冲击波
+   ============================================================ */
+@keyframes zhulong-3d-emerge {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, 38px, -180px) rotateX(22deg) scale(0.46);
+    filter: brightness(0.72) blur(4px);
+  }
+  20% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, -12px, 52px) rotateX(-6deg) scale(1.05);
+    filter: brightness(1.24) blur(0px);
+  }
+  64% {
+    opacity: 1;
+    transform: perspective(900px) translate3d(0, -18px, 70px) rotateX(-2deg) scale(1.10);
+    filter: brightness(1.12) blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(900px) translate3d(0, -40px, -90px) rotateX(10deg) scale(1.18);
+    filter: brightness(0.88) blur(5px);
+  }
+}
+.anim-zhulong-3d-emerge {
+  animation: zhulong-3d-emerge 1.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity, filter;
+}
+
+@keyframes zhulong-void-rift {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.32) rotate(-35deg); }
+  22% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.06) rotate(12deg); }
+  68% { opacity: 0.78; transform: translate(-50%, -50%) scale(1.16) rotate(48deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.36) rotate(85deg); }
+}
+.anim-zhulong-void-rift {
+  animation: zhulong-void-rift 1.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes zhulong-beam-strike {
+  0% { opacity: 0; transform: translateX(-50%) scaleY(0.05) scaleX(0.4); }
+  14% { opacity: 1; transform: translateX(-50%) scaleY(1) scaleX(1.35); }
+  36% { opacity: 0.96; transform: translateX(-50%) scaleY(1) scaleX(0.95); }
+  66% { opacity: 0.88; transform: translateX(-50%) scaleY(1) scaleX(1.12); }
+  100% { opacity: 0; transform: translateX(-50%) scaleY(0.92) scaleX(0.15); }
+}
+.anim-zhulong-beam-strike {
+  transform-origin: 50% 0%;
+  animation: zhulong-beam-strike 1.62s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+  will-change: transform, opacity;
+}
+
+@keyframes orb-ignite-ring {
+  0% { opacity: 0; transform: scale(0.5); }
+  18% { opacity: 0.95; transform: scale(1.02); }
+  100% { opacity: 0; transform: scale(2.15); }
+}
+.anim-orb-ignite-ring {
+  animation: orb-ignite-ring 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+  will-change: transform, opacity;
+}
+
+@keyframes orb-gentle-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+.anim-orb-float {
+  animation: orb-gentle-float 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes orb-ember-spark {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.45); }
+  25% { opacity: 0.95; }
+  80% { opacity: 0.6; }
+  100% { opacity: 0; transform: translate3d(var(--spark-dx, 8px), -36px, 0) scale(1.05); }
+}
+.anim-orb-spark {
+  animation: orb-ember-spark var(--spark-dur, 2.2s) ease-out var(--spark-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+/* ============================================================
+   不周山先天灵根 · 七彩葫芦藤 & 晶莹彩葫芦交互动效
+   ============================================================ */
+@keyframes gourd-gentle-sway {
+  0%, 100% { transform: rotate(-2.8deg); }
+  50% { transform: rotate(2.8deg); }
+}
+.anim-gourd-sway {
+  transform-origin: 50% 6%;
+  animation: gourd-gentle-sway var(--sway-dur, 4.4s) ease-in-out var(--sway-delay, 0s) infinite;
+  will-change: transform;
+}
+
+@keyframes vine-rainbow-flow {
+  0% { background-position: 50% 100%; }
+  100% { background-position: 50% -100%; }
+}
+.anim-vine-rainbow {
+  background-size: 160% 240%;
+  animation: vine-rainbow-flow 3.6s linear infinite;
+}
+
+/* ============================================================
+   首页无边框仙境实景入口 · 浮岛呼吸 / 天劫雷弧 / 渡劫令 / 副本3D开殿门
+   ============================================================ */
+@keyframes scenic-island-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+.anim-scenic-float {
+  animation: scenic-island-float var(--scenic-dur, 5.2s) ease-in-out var(--scenic-delay, 0s) infinite;
+  will-change: transform;
+}
+
+@keyframes trib-lightning-flash {
+  0%, 74%, 100% { opacity: 0.08; filter: brightness(0.95); }
+  78% { opacity: 0.96; filter: brightness(1.45); }
+  81% { opacity: 0.28; filter: brightness(1.0); }
+  84% { opacity: 1; filter: brightness(1.65); }
+  90% { opacity: 0.16; filter: brightness(0.95); }
+}
+.anim-trib-lightning {
+  animation: trib-lightning-flash var(--bolt-dur, 3.1s) ease-in-out var(--bolt-delay, 0s) infinite;
+  will-change: opacity, filter;
+}
+
+@keyframes trib-token-pulse {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1.2deg) scale(1);
+    filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.78)) drop-shadow(0 6px 14px rgba(2, 6, 23, 0.85));
+  }
+  50% {
+    transform: translateY(-3px) rotate(1.2deg) scale(1.04);
+    filter: drop-shadow(0 0 18px rgba(248, 113, 113, 0.98)) drop-shadow(0 0 32px rgba(220, 38, 38, 0.85));
+  }
+}
+.anim-trib-token-pulse {
+  transform-origin: 50% 6%;
+  animation: trib-token-pulse 2.3s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes retreat-gate-flare {
+  0% { opacity: 0; transform: scale(0.42); }
+  35% { opacity: 0.98; transform: scale(1.18); }
+  100% { opacity: 0.88; transform: scale(1.62); }
+}
+.anim-gate-flare {
+  animation: retreat-gate-flare 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.scenic-door-leaf-left {
+  transform-origin: left center;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 580ms ease-out;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.scenic-door-leaf-right {
+  transform-origin: right center;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 580ms ease-out;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.scenic-door-open-left {
+  transform: rotateY(-76deg) translateX(-16%);
+  opacity: 0.25;
+}
+.scenic-door-open-right {
+  transform: rotateY(76deg) translateX(16%);
+  opacity: 0.25;
+}
+
+
+
+

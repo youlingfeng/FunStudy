@@ -3,8 +3,14 @@ import { Flame, LogOut, Sparkles, Swords, Volume2, VolumeX, Zap } from 'lucide-r
 import { useShallow } from 'zustand/react/shallow';
 import { CHARACTERS, getCharacterById } from '../data/characters';
 import { getPetById } from '../data/pets';
-import { ARENAS, getRealmByIndex } from '../data/realms';
+import { ARENAS } from '../data/realms';
 import { getSkinById, getSkinsForCharacter } from '../data/skins';
+import {
+  getEnglishTotalStages,
+  getEnglishUnlockedGlobalStage,
+  getMathUnlockedGlobalStage,
+  MATH_TOTAL_STAGES,
+} from '../data/stageProgress';
 import { getArtifactById, getSpiritWeaponById } from '../data/weapons';
 import { createPrimaryMathQuestionProvider, MATH_GRADES } from '../engines/mathQuestionEngine';
 import {
@@ -33,6 +39,7 @@ import { HeroAuraDisplay } from './HeroAuraDisplay';
 interface LocalPvpArenaProps {
   subjectId: SubjectId;
   bookId: Exclude<VocabBookId, 'wrong_words'>;
+  unitOverride?: number;
   mathGradeId: MathGradeId;
   arenaId: ArenaId;
   questionCount: PvpQuestionCount;
@@ -74,6 +81,7 @@ function createEmptySideStats(): SideStats {
 export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   subjectId,
   bookId,
+  unitOverride,
   mathGradeId,
   arenaId,
   questionCount,
@@ -83,8 +91,9 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
 }) => {
   const {
     playerName,
-    realmIndex,
     selectedUnit,
+    englishCampaign,
+    mathCampaign,
     equippedCharacterId,
     equippedSkins,
     equippedWeaponId,
@@ -93,6 +102,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     muted,
     toggleMute,
     recordWrongWord,
+    recordLocalPvpResult,
     authUser,
     guestTrialMinutes,
     guestTrialStartedAt,
@@ -101,8 +111,9 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   } = useGameStore(
     useShallow((s) => ({
       playerName: s.playerName,
-      realmIndex: s.realmIndex,
       selectedUnit: s.selectedUnit,
+      englishCampaign: s.englishCampaign,
+      mathCampaign: s.mathCampaign,
       equippedCharacterId: s.equippedCharacterId,
       equippedSkins: s.equippedSkins,
       equippedWeaponId: s.equippedWeaponId,
@@ -111,6 +122,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       muted: s.muted,
       toggleMute: s.toggleMute,
       recordWrongWord: s.recordWrongWord,
+      recordLocalPvpResult: s.recordLocalPvpResult,
       authUser: s.authUser,
       guestTrialMinutes: s.guestTrialMinutes,
       guestTrialStartedAt: s.guestTrialStartedAt,
@@ -118,6 +130,11 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       getGuestRemainingMs: s.getGuestRemainingMs,
     }))
   );
+  const effectiveUnit = unitOverride ?? selectedUnit;
+  const stageBadgeLabel =
+    subjectId === 'math'
+      ? `数学 第${getMathUnlockedGlobalStage(mathCampaign)}/${MATH_TOTAL_STAGES}关`
+      : `英语 第${getEnglishUnlockedGlobalStage(englishCampaign)}/${getEnglishTotalStages()}关`;
 
   // Dynamic fair HP & Attack based on chosen Question Count (N)
   const baseDamage = 20;
@@ -143,7 +160,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
   const p2Artifact = useMemo(() => getArtifactById(equippedArtifactId), [equippedArtifactId]);
   const p1Pet = useMemo(() => getPetById(equippedPetId), [equippedPetId]);
   const p2Pet = useMemo(() => getPetById(equippedPetId), [equippedPetId]);
-  const realm = useMemo(() => getRealmByIndex(realmIndex), [realmIndex]);
+  // Subject-isolated stage progress replaces legacy realm display
   const arena = useMemo(() => ARENAS.find((a) => a.id === arenaId) ?? ARENAS[0], [arenaId]);
 
   const p1Name = `1P · ${playerName}`;
@@ -252,7 +269,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       if (subjectId === 'math') {
         providerRef.current = createPrimaryMathQuestionProvider(mathGradeId);
       } else {
-        const pool = await loadVocabBook(bookId, selectedUnit);
+        const pool = await loadVocabBook(bookId, effectiveUnit);
         if (cancelled) return;
         providerRef.current = createEnglishQuestionProvider(bookId, pool);
       }
@@ -268,7 +285,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [bookId, drawQuestionForSide, mathGradeId, selectedUnit, subjectId]);
+  }, [bookId, drawQuestionForSide, effectiveUnit, mathGradeId, subjectId]);
 
   const pushFloatingText = useCallback(
     (side: 'left' | 'right', text: string, tone: FloatingTextItem['tone'], subText?: string) => {
@@ -300,6 +317,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
         setP1Anim('defeat');
       }
       soundEngine.playVictory();
+      recordLocalPvpResult(subjectId, winner);
 
       const durationSec = Math.max(1, Math.round((Date.now() - matchStartRef.current) / 1000));
       const calcAvg = (arr: number[]) =>
@@ -323,7 +341,7 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
           wrongWordsThisMatch: s1.wrongWords,
           wrongReviewsThisMatch: s1.wrongReviews,
           opponentName: p2Name,
-          opponentRealm: realm.fullName,
+          opponentRealm: stageBadgeLabel,
           localPvpDetails: {
             questionCount,
             durationSec,
@@ -366,7 +384,22 @@ export const LocalPvpArena: React.FC<LocalPvpArenaProps> = ({
       }, 950);
       timeoutsRef.current.push(t);
     },
-    [maxHp, onFinish, p1Char.id, p1Name, p1Skin.id, p1Weapon, p2Char.id, p2Name, p2Skin.id, p2Weapon, questionCount, realm.fullName]
+    [
+      maxHp,
+      onFinish,
+      p1Char.id,
+      p1Name,
+      p1Skin.id,
+      p1Weapon,
+      p2Char.id,
+      p2Name,
+      p2Skin.id,
+      p2Weapon,
+      questionCount,
+      recordLocalPvpResult,
+      stageBadgeLabel,
+      subjectId,
+    ]
   );
 
   const handleSideAnswer = useCallback(

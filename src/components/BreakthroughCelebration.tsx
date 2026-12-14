@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Coins, Crown, Sparkles, Swords, Zap } from 'lucide-react';
 import { getCharacterById } from '../data/characters';
 import { getSkinsForCharacter, SKINS } from '../data/skins';
-import { getRealmByIndex } from '../data/realms';
 import { soundEngine } from '../engines/soundEngine';
 import type { BreakthroughInfo } from '../types/game';
 import { TribulationAscensionCanvas } from './TribulationAscensionCanvas';
@@ -40,18 +39,14 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
   glowColor,
   onContinue,
 }) => {
-  // ⚠️ oldRealmName/newRealmName 是 fullName（如「元婴·三重」），小境界升重时两者也不相等，
-  // 不能用字符串比较判断大小境界，必须按 majorIndex 判断。
-  const stageIndex = (info.realmStep ?? 0) - 1;
-  const newStage = stageIndex >= 0 ? getRealmByIndex(stageIndex) : undefined;
-  const prevStage = stageIndex > 0 ? getRealmByIndex(stageIndex - 1) : undefined;
-  const isMajorAscend =
-    info.isMajorAscend ??
-    (prevStage && newStage
-      ? prevStage.majorIndex !== newStage.majorIndex
-      : info.oldRealmName !== info.newRealmName);
-  const majorRealmName = newStage?.majorName ?? info.newRealmName;
-  const subRealmName = newStage?.subName ?? '';
+  const stageStep = info.unlockedGlobalStage ?? info.realmStep ?? 1;
+  const totalStageSteps = info.totalSubjectStages ?? info.totalRealmSteps ?? 228;
+  const subjectLabel = info.subjectId === 'math' ? '小学数学' : '英语词道';
+  const isMajorAscend = Boolean(info.isMajorAscend);
+  const headlineTitle = info.newRealmName || `${subjectLabel} · 第 ${stageStep} 关`;
+  const subLabel = info.clearedGlobalStage
+    ? `第 ${info.clearedGlobalStage} 关渡劫大捷`
+    : '应劫渡劫成功';
   const hero = useMemo(() => getCharacterById(characterId), [characterId]);
   const fallbackSkin = useMemo(
     () => getSkinsForCharacter(characterId)[0] ?? SKINS[0],
@@ -187,28 +182,28 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
         <div className="bt-rise relative flex items-center gap-3" style={{ animationDelay: '1250ms' }}>
           <span className="h-px w-9 bg-amber-300/70" />
           <span className="text-[10px] font-bold tracking-[0.42em] text-amber-200/90 md:text-xs">
-            {isMajorAscend ? '神石崩裂 · 法天象地' : `神石开悟 · 法天象地${subRealmName ? ` · ${subRealmName}` : ''}`}
+            {isMajorAscend ? '神石崩裂 · 跨阶解锁' : `神石开悟 · ${subLabel}`}
           </span>
         </div>
 
         <h2
-          className="bt-rise relative mt-3 bg-gradient-to-b from-amber-50 via-yellow-200 to-amber-500 bg-clip-text font-calligraphy text-[15vw] leading-[0.9] text-transparent drop-shadow-[0_12px_45px_rgba(251,191,36,0.32)] md:mt-5 md:text-[8vw]"
+          className="bt-rise relative mt-3 bg-gradient-to-b from-amber-50 via-yellow-200 to-amber-500 bg-clip-text font-calligraphy text-[11vw] leading-[1.0] text-transparent drop-shadow-[0_12px_45px_rgba(251,191,36,0.32)] md:mt-5 md:text-[6.2vw]"
           style={{ animationDelay: '1420ms' }}
         >
-          {majorRealmName}
+          {headlineTitle}
         </h2>
 
         <div className="bt-rise relative mt-4 flex items-center gap-3 md:mt-5 md:gap-4" style={{ animationDelay: '1620ms' }}>
           <span className="text-xl font-black tracking-wide text-slate-100 md:text-3xl">{hero?.name}</span>
           <span className="h-4 w-px bg-white/25" />
           <span className="text-[11px] text-amber-100/85 md:text-sm">
-            {info.newRealmTitle ? `道号 · ${info.newRealmTitle}` : hero?.title}
+            {info.newRealmTitle ?? `${subjectLabel} · 新关启封`}
           </span>
         </div>
 
         {!showDetail && (
           <div className="bt-rise relative mt-9 text-[10px] tracking-[0.4em] text-amber-200/70 md:text-[11px]" style={{ animationDelay: '350ms' }}>
-            天道神石启封 · 渡劫破境中
+            天道神石启封 · 渡劫解锁新关中
           </div>
         )}
       </div>
@@ -222,31 +217,22 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
         <div className="mx-auto w-full max-w-[1680px] px-3 pb-3 md:px-[3vw] md:pb-[2.2vh]">
           <div className="rounded-2xl border border-amber-200/25 bg-slate-950/60 px-3.5 py-3 shadow-[0_20px_60px_rgba(0,0,0,0.65)] backdrop-blur-xl md:rounded-[26px] md:px-6 md:py-4">
             <div className="flex flex-col gap-2.5 md:grid md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center md:gap-6">
-              {/* 境界跃迁 + 进度 */}
+              {/* 关卡跃迁 + 进度 */}
               <div className="min-w-0">
                 <div className="hidden items-center gap-2.5 md:flex">
-                  {isMajorAscend && (
-                    <>
-                      <span
-                        className={`rounded-full bg-gradient-to-r ${info.oldRealmGradient} px-2.5 py-1 text-[11px] font-bold text-slate-950 opacity-80 md:text-xs`}
-                      >
-                        {info.oldRealmName}
-                      </span>
-                      <ArrowRight className="h-4 w-4 text-amber-300" />
-                    </>
-                  )}
+                  <span
+                    className={`rounded-full bg-gradient-to-r ${info.oldRealmGradient} px-2.5 py-1 text-[11px] font-bold text-slate-950 opacity-85 md:text-xs`}
+                  >
+                    {info.oldRealmName}
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-amber-300" />
                   <span
                     className={`rounded-full bg-gradient-to-r ${info.newRealmGradient} px-3 py-1 text-xs font-black text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.55)] md:text-sm`}
                   >
-                    {majorRealmName}
+                    {headlineTitle}
                   </span>
-                  {!isMajorAscend && subRealmName && (
-                    <span className="rounded-full border border-amber-200/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-100/90 md:text-xs">
-                      {subRealmName}
-                    </span>
-                  )}
                   <span className="ml-1 hidden text-xs font-bold text-amber-200/80 md:inline">
-                    {isMajorAscend ? '大境界突破' : '小境界精进'}
+                    {isMajorAscend ? '跨越新学段' : '渡劫解锁新关'}
                   </span>
                 </div>
 
@@ -259,12 +245,12 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
                     />
                   </div>
                   <span className="whitespace-nowrap font-mono text-[11px] text-purple-200/90 md:text-xs">
-                    第 {info.realmStep ?? 1} / {info.totalRealmSteps ?? 71} 重
+                    当前第 {stageStep} / {totalStageSteps} 关
                   </span>
                 </div>
               </div>
 
-              {/* 三项数据（手机端只留两项，重数已在进度行里） */}
+              {/* 三项数据 */}
               <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-2.5">
                 <BarStat
                   icon={<Swords className="h-3.5 w-3.5 text-cyan-400" />}
@@ -274,15 +260,15 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
                 />
                 <BarStat
                   icon={<Coins className="h-3.5 w-3.5 text-amber-400" />}
-                  label="破境赏赐"
+                  label="渡劫赏赐"
                   value={<span ref={stonesValueRef}>+0 灵石</span>}
                   tone="text-amber-300"
                 />
                 <BarStat
                   className="hidden md:block"
                   icon={<Crown className="h-3.5 w-3.5 text-purple-400" />}
-                  label="修行总重数"
-                  value={`${info.realmStep ?? 1}/${info.totalRealmSteps ?? 71}`}
+                  label={`${subjectLabel}进度`}
+                  value={`${stageStep}/${totalStageSteps}关`}
                   tone="text-purple-200"
                 />
               </div>
@@ -303,7 +289,7 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
             {info.unlockNote && (
               <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/10 pt-2.5 text-[11px] text-amber-200/90 md:text-xs">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                <span className="truncate">新境界感悟：{info.unlockNote}</span>
+                <span className="truncate">渡劫启示：{info.unlockNote}</span>
               </div>
             )}
           </div>
@@ -314,7 +300,7 @@ export const BreakthroughCelebration: React.FC<BreakthroughCelebrationProps> = (
       <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2 md:top-6">
         <div className="flex items-center gap-2 rounded-full border border-amber-200/25 bg-slate-950/35 px-3.5 py-1 backdrop-blur-md">
           <Zap className="h-3.5 w-3.5 text-amber-300" />
-          <span className="text-[10px] font-bold tracking-[0.35em] text-amber-100/85 md:text-[11px]">应劫而升</span>
+          <span className="text-[10px] font-bold tracking-[0.35em] text-amber-100/85 md:text-[11px]">应劫渡劫</span>
         </div>
       </div>
     </div>

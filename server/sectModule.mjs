@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 const VALID_BADGES = new Set(['qingyun', 'phoenix', 'dragon', 'lotus', 'thunder', 'star']);
-const VALID_BOOKS = new Set(['primary', 'middle', 'high']);
+const VALID_BOOKS = new Set(['primary', 'middle', 'high', 'cet4', 'cet6', 'kaoyan', 'ielts', 'toefl']);
 const VALID_MATH_GRADES = new Set(['math_low', 'math_mid', 'math_high']);
 const VALID_Q_PREFS = new Set(['follow_player', 'choice_only', 'execute_spell', 'pure_spell']);
 
@@ -46,7 +46,16 @@ function buildLevelSummary(subjectId, bookId, unitStart, unitEnd, mathGradeId) {
     };
     return map[mathGradeId] || map.math_low;
   }
-  const bookNames = { primary: '小学英语', middle: '初中英语', high: '高中英语' };
+  const bookNames = {
+    primary: '小学英语',
+    middle: '初中英语',
+    high: '高中英语',
+    cet4: '四级英语',
+    cet6: '六级英语',
+    kaoyan: '考研英语',
+    ielts: '雅思英语',
+    toefl: '托福英语',
+  };
   const label = bookNames[bookId] || '小学英语';
   return `${label} · 第 ${unitStart}~${unitEnd} 单元`;
 }
@@ -536,6 +545,14 @@ export function initSectModule({
         departmentId: mr.department_id || null,
         departmentName: dept?.name || null,
         realmIndex: Math.max(0, Math.min(70, Number(p.realmIndex) || 0)),
+        englishClearedCount:
+          (p.englishCampaign?.primary?.clearedUnits?.length || 0) +
+          (p.englishCampaign?.middle?.clearedUnits?.length || 0) +
+          (p.englishCampaign?.high?.clearedUnits?.length || 0),
+        mathClearedCount:
+          (p.mathCampaign?.math_low?.clearedStages?.length || 0) +
+          (p.mathCampaign?.math_mid?.clearedStages?.length || 0) +
+          (p.mathCampaign?.math_high?.clearedStages?.length || 0),
         spiritStones: Math.max(0, Number(p.spiritStones) || 0),
         gachaTickets: Math.max(0, Number(p.gachaTickets) || 0),
         todayPassedCount: todayPassedMap.get(mr.user_id) || 0,
@@ -1628,6 +1645,14 @@ export function initSectModule({
               departmentId: m.department_id || null,
               departmentName: m.department_id ? deptMap.get(m.department_id) || '未分堂' : '未分堂',
               realmIndex: Number(p.realmIndex) || 0,
+              englishClearedCount:
+                (p.englishCampaign?.primary?.clearedUnits?.length || 0) +
+                (p.englishCampaign?.middle?.clearedUnits?.length || 0) +
+                (p.englishCampaign?.high?.clearedUnits?.length || 0),
+              mathClearedCount:
+                (p.mathCampaign?.math_low?.clearedStages?.length || 0) +
+                (p.mathCampaign?.math_mid?.clearedStages?.length || 0) +
+                (p.mathCampaign?.math_high?.clearedStages?.length || 0),
               joinedAt: Number(m.joined_at) || 0,
             };
           });

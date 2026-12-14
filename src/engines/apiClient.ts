@@ -14,10 +14,14 @@ import type {
   GachaInfoResponse,
   GachaSettings,
   ItemRarity,
+  K12BookId,
   LeaderboardEntry,
+  LocalPvpSubjectStats,
   MathCampaignProgress,
   MathGradeId,
   MySectPayload,
+  RetreatBookId,
+  RetreatBookProgress,
   SectBadgeId,
   SectDepartment,
   SectRewardLimits,
@@ -27,7 +31,9 @@ import type {
   SectTaskStartPayload,
   SectTaskSubmitResult,
   SectTaskTargetMode,
+  SubjectBattleStats,
   SubjectId,
+  SubjectTribulationState,
   VocabBookId,
   VocabWord,
   WrongWordRecord,
@@ -67,8 +73,13 @@ export interface CloudProfilePayload {
   ownedDomains?: string[];
   equippedDomainId?: string | null;
   wrongWords: Record<string, WrongWordRecord>;
-  englishCampaign?: Record<Exclude<VocabBookId, 'wrong_words'>, EnglishCampaignBookProgress>;
+  masteredWrongWords?: Record<string, WrongWordRecord>;
+  englishCampaign?: Record<K12BookId, EnglishCampaignBookProgress>;
+  retreatProgress?: Record<RetreatBookId, RetreatBookProgress>;
   mathCampaign?: Record<MathGradeId, MathCampaignProgress>;
+  subjectStats?: Record<SubjectId, SubjectBattleStats>;
+  localPvpStats?: Record<SubjectId, LocalPvpSubjectStats>;
+  tribulationBySubject?: Record<SubjectId, SubjectTribulationState>;
   pendingTribulations?: number;
   tribulationFailCount?: number;
   tribulationCooldownUntil?: number | null;
@@ -146,10 +157,11 @@ export const apiClient = {
     );
   },
 
-  getLeaderboard() {
-    return requestJson<{ entries: LeaderboardEntry[] }>('/leaderboard', {
-      method: 'GET',
-    });
+  getLeaderboard(subject: SubjectId = 'english') {
+    return requestJson<{ entries: LeaderboardEntry[] }>(
+      `/leaderboard?subject=${encodeURIComponent(subject)}`,
+      { method: 'GET' }
+    );
   },
 
   getPublicConfig() {

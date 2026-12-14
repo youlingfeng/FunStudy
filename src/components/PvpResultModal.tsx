@@ -52,7 +52,7 @@ export const PvpResultModal: React.FC<PvpResultModalProps> = ({
         className={`relative rounded-2xl border-2 p-5 overflow-hidden flex flex-col gap-4 ${
           isWinner
             ? 'anim-victory-pop bg-gradient-to-b from-amber-500/20 via-slate-900/95 to-slate-950 border-amber-400 shadow-[0_0_45px_rgba(251,191,36,0.3)]'
-            : 'anim-defeat-sink bg-gradient-to-b from-slate-800/40 via-slate-950/95 to-slate-950 border-slate-700/80'
+            : 'anim-defeat-sink bg-gradient-to-b from-[#2b0910]/70 via-slate-950/95 to-slate-950 border-red-500/50 shadow-[0_0_32px_rgba(220,38,38,0.22)]'
         }`}
       >
         {/* Winner Golden Rising Celebration Sparkles */}
@@ -93,8 +93,10 @@ export const PvpResultModal: React.FC<PvpResultModalProps> = ({
               <Crown className="w-3.5 h-3.5" /> 胜者 · 剑压群雄
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-slate-800 border border-slate-600 text-slate-400 text-xs font-bold">
-              <ShieldAlert className="w-3.5 h-3.5" /> 惜败收剑
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-red-900/90 via-rose-950/90 to-red-950/90 border border-red-400/70 text-rose-100 text-xs font-serif-sc font-extrabold shadow-[0_0_16px_rgba(239,68,68,0.45)]">
+              <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+              <span className="font-calligraphy text-sm text-red-200">败</span>
+              <span>· 惜败收剑</span>
             </span>
           )}
         </div>

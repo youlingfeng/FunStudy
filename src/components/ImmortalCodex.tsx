@@ -20,7 +20,7 @@ import {
   Swords,
   Volume2,
 } from 'lucide-react';
-import { VOCAB_BOOKS } from '../data/vocab';
+import { ALL_VOCAB_BOOKS, DEFAULT_BOOK_UNITS, isK12BookId } from '../data/vocab';
 import {
   ENGLISH_GRAMMAR_QUICK,
   IPA_GROUPS,
@@ -62,12 +62,6 @@ const MATH_SECRET_TABS: Array<{ id: MathSecretId; volume: string; title: string;
   { id: 'primes', volume: '第四篇', title: '整除特征与百内质数', subtitle: '2/3/5/9 整除口诀 · 25 个质数阵' },
 ];
 
-const DEFAULT_BOOK_UNITS: Record<CoreBookId, number> = {
-  primary: 14,
-  middle: 39,
-  high: 74,
-};
-
 interface ImmortalCodexProps {
   onBack: () => void;
   onStartEnglishUnit: (bookId: CoreBookId, unit: number, maxUnits: number) => void;
@@ -84,6 +78,7 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
     selectedBook,
     selectedMathGrade,
     englishCampaign,
+    retreatProgress,
     wrongWords,
   } = useGameStore(
     useShallow((s) => ({
@@ -91,6 +86,7 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
       selectedBook: s.selectedBook,
       selectedMathGrade: s.selectedMathGrade,
       englishCampaign: s.englishCampaign,
+      retreatProgress: s.retreatProgress,
       wrongWords: s.wrongWords,
     }))
   );
@@ -134,11 +130,17 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
   }, []);
 
   const maxUnitsForBook = manifest?.books[activeBook]?.units ?? DEFAULT_BOOK_UNITS[activeBook];
-  const bookProgress = englishCampaign[activeBook] ?? {
-    unlockedUnit: 1,
-    clearedUnits: [],
-    checkpoints: {},
-  };
+  const bookProgress = isK12BookId(activeBook)
+    ? (englishCampaign[activeBook] ?? {
+        unlockedUnit: 1,
+        clearedUnits: [],
+        checkpoints: {},
+      })
+    : {
+        unlockedUnit: retreatProgress?.[activeBook]?.full?.unlockedUnit ?? 1,
+        clearedUnits: retreatProgress?.[activeBook]?.full?.clearedUnits ?? [],
+        checkpoints: {},
+      };
 
   // Load active unit words
   useEffect(() => {
@@ -225,7 +227,9 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
   const handleSelectBook = (bookId: CoreBookId) => {
     setActiveBook(bookId);
     const maxU = manifest?.books[bookId]?.units ?? DEFAULT_BOOK_UNITS[bookId];
-    const unlocked = englishCampaign[bookId]?.unlockedUnit ?? 1;
+    const unlocked = isK12BookId(bookId)
+      ? (englishCampaign[bookId]?.unlockedUnit ?? 1)
+      : (retreatProgress?.[bookId]?.full?.unlockedUnit ?? 1);
     setActiveUnit(Math.max(1, Math.min(maxU, unlocked)));
     setSearchText('');
     setAutoPlayIdx(null);
@@ -247,7 +251,11 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
   };
 
   const unitUnlocked = activeUnit <= bookProgress.unlockedUnit;
-  const activeBookMeta = VOCAB_BOOKS.find((b) => b.id === activeBook) ?? VOCAB_BOOKS[0];
+  const activeBookMeta = ALL_VOCAB_BOOKS.find((b) => b.id === activeBook) ?? ALL_VOCAB_BOOKS[0];
+  const activeBookSections = manifest?.books[activeBook]?.sections ?? [];
+  const getCodexSection = (u: number) =>
+    activeBookSections.find((s) => u >= s.startUnit && u <= s.endUnit);
+  const activeUnitSection = getCodexSection(activeUnit);
   const activeMathMeta = MATH_GRADES.find((g) => g.id === activeMathGrade) ?? MATH_GRADES[0];
 
   return (
@@ -335,25 +343,22 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 space-y-4">
         {activeTab === 'english' ? (
           <>
-            {/* Book Tabs */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {VOCAB_BOOKS.map((book) => {
+            {/* Book Tabs (K-12 + High-Tier Retreat Exams) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {ALL_VOCAB_BOOKS.map((book) => {
                 const maxU = manifest?.books[book.id]?.units ?? DEFAULT_BOOK_UNITS[book.id];
                 const totalCount =
-                  manifest?.books[book.id]?.count ??
-                  (book.id === 'primary' ? 700 : book.id === 'middle' ? 1902 : 3680);
-                const prog = englishCampaign[book.id] ?? {
-                  unlockedUnit: 1,
-                  clearedUnits: [],
-                  checkpoints: {},
-                };
+                  manifest?.books[book.id]?.count ?? maxU * 50;
+                const clearedLen = isK12BookId(book.id)
+                  ? (englishCampaign[book.id]?.clearedUnits?.length ?? 0)
+                  : (retreatProgress?.[book.id]?.full?.clearedUnits?.length ?? 0);
                 const active = activeBook === book.id;
                 return (
                   <button
                     key={book.id}
                     type="button"
                     onClick={() => handleSelectBook(book.id)}
-                    className={`rounded-2xl p-3.5 border text-left transition cursor-pointer ${
+                    className={`rounded-2xl p-3 border text-left transition cursor-pointer ${
                       active
                         ? 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.16)]'
                         : 'bg-slate-900/85 border-slate-800 hover:border-slate-600'
@@ -365,15 +370,15 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
                       >
                         {book.tag}
                       </span>
-                      <span className="text-xs font-mono font-bold text-emerald-300">
-                        已通关 {prog.clearedUnits.length}/{maxU} 卷
+                      <span className="text-[11px] font-mono font-bold text-emerald-300">
+                        {clearedLen}/{maxU} 卷
                       </span>
                     </div>
-                    <div className="font-serif-sc text-base font-bold text-white mt-1.5">
+                    <div className="font-serif-sc text-sm font-bold text-white mt-1.5 truncate">
                       {book.name}
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      共 {maxU} 卷 · {totalCount} 词（可提前预习全部单元）
+                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                      {maxU} 卷 · {totalCount} 词
                     </div>
                   </button>
                 );
@@ -397,6 +402,7 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
                     const isSelected = activeUnit === u;
                     const isCleared = bookProgress.clearedUnits.includes(u);
                     const isCurrentStage = bookProgress.unlockedUnit === u;
+                    const sec = getCodexSection(u);
                     return (
                       <button
                         key={u}
@@ -408,10 +414,27 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
                         className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-1 ${
                           isSelected
                             ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100 font-bold'
-                            : 'bg-slate-950/70 border-slate-800/90 text-slate-300 hover:border-slate-600'
+                            : sec?.kind === 'nce'
+                              ? 'bg-fuchsia-950/30 border-fuchsia-500/35 text-fuchsia-100 hover:border-fuchsia-400'
+                              : 'bg-slate-950/70 border-slate-800/90 text-slate-300 hover:border-slate-600'
                         }`}
                       >
-                        <span className="text-xs whitespace-nowrap">第 {u} 卷</span>
+                        <span className="text-xs whitespace-nowrap flex items-center gap-1">
+                          第 {u} 卷
+                          {sec && (
+                            <span
+                              className={`hidden lg:inline-block px-1 py-0.2 rounded text-[9px] font-bold ${
+                                sec.kind === 'nce'
+                                  ? 'bg-fuchsia-500/30 text-fuchsia-200'
+                                  : sec.kind === 'exam'
+                                    ? 'bg-amber-500/25 text-amber-200'
+                                    : 'bg-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {sec.short}
+                            </span>
+                          )}
+                        </span>
                         <span className="hidden lg:inline-flex items-center gap-1 text-[10px] shrink-0">
                           {isCleared ? (
                             <span className="text-emerald-300 flex items-center gap-0.5 font-bold">
@@ -440,6 +463,19 @@ export const ImmortalCodex: React.FC<ImmortalCodexProps> = ({
                       <h2 className="font-serif-sc text-xl font-bold text-white">
                         {activeBookMeta.name} · 第 {activeUnit} 卷
                       </h2>
+                      {activeUnitSection && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-xs font-extrabold border ${
+                            activeUnitSection.kind === 'nce'
+                              ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200'
+                              : activeUnitSection.kind === 'exam'
+                                ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                                : 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                          }`}
+                        >
+                          {activeUnitSection.title}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-xs font-bold">
                         本卷 {unitWords.length} 词
                       </span>
