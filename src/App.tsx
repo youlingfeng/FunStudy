@@ -91,9 +91,7 @@ type Screen =
   | 'home'
   | 'battle'
   | 'local_pvp'
-  | 'online_pk'
   | 'wardrobe'
-  | 'wrong_words'
   | 'codex'
   | 'sect'
   | 'gacha'
@@ -134,6 +132,8 @@ export const App: React.FC = () => {
   const [showMathCampaignModal, setShowMathCampaignModal] = useState(false);
   const [showRetreatModal, setShowRetreatModal] = useState(false);
   const [showLocalPvpSetup, setShowLocalPvpSetup] = useState(false);
+  const [showWrongWordsModal, setShowWrongWordsModal] = useState(false);
+  const [showOnlinePkModal, setShowOnlinePkModal] = useState(false);
   const [activeCampaignConfig, setActiveCampaignConfig] = useState<CampaignStageConfig | null>(null);
   const [activeRetreatConfig, setActiveRetreatConfig] = useState<RetreatStageConfig | null>(null);
   const [activeLocalPvpConfig, setActiveLocalPvpConfig] = useState<LocalPvpLaunchConfig | null>(null);
@@ -157,6 +157,8 @@ export const App: React.FC = () => {
       showMathCampaignModal ||
       showRetreatModal ||
       showLocalPvpSetup ||
+      showWrongWordsModal ||
+      showOnlinePkModal ||
       Boolean(matchSummary);
     setBackdropOccluded(hasOverlayModal);
     return () => setBackdropOccluded(false);
@@ -167,6 +169,8 @@ export const App: React.FC = () => {
     showMathCampaignModal,
     showRetreatModal,
     showLocalPvpSetup,
+    showWrongWordsModal,
+    showOnlinePkModal,
     matchSummary,
   ]);
 
@@ -180,7 +184,7 @@ export const App: React.FC = () => {
       window.history.replaceState({}, '', window.location.pathname);
     } else if (room) {
       setUrlRoomCode(room.toUpperCase());
-      setScreen('online_pk');
+      setShowOnlinePkModal(true);
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -240,6 +244,8 @@ export const App: React.FC = () => {
     setShowMathCampaignModal(false);
     setShowRetreatModal(false);
     setShowLocalPvpSetup(false);
+    setShowWrongWordsModal(false);
+    setShowOnlinePkModal(false);
     setBattleKey((k) => k + 1);
     setScreen(mode === 'local_pvp' ? 'local_pvp' : 'battle');
   };
@@ -259,6 +265,8 @@ export const App: React.FC = () => {
     setShowMathCampaignModal(false);
     setShowRetreatModal(false);
     setShowLocalPvpSetup(false);
+    setShowWrongWordsModal(false);
+    setShowOnlinePkModal(false);
     setBattleKey((k) => k + 1);
     setScreen('battle');
   };
@@ -336,10 +344,11 @@ export const App: React.FC = () => {
             useGameStore.getState().ensureGuestTrialStarted();
             setUrlRoomCode('');
             setMatchSummary(null);
-            setScreen('online_pk');
+            setBattleKey((k) => k + 1);
+            setShowOnlinePkModal(true);
           }}
           onOpenWardrobe={() => setScreen('wardrobe')}
-          onOpenWrongWords={() => setScreen('wrong_words')}
+          onOpenWrongWords={() => setShowWrongWordsModal(true)}
           onOpenCodex={() => setScreen('codex')}
           onOpenAuth={() => {
             setAuthGateReason(null);
@@ -380,13 +389,6 @@ export const App: React.FC = () => {
               setAuthGateReason(null);
               setShowAuthModal(true);
             }}
-          />
-        )}
-
-        {screen === 'wrong_words' && (
-          <WrongWordTomb
-            onBack={() => setScreen('home')}
-            onStartDemonTrial={() => launchBattle('demon_trial', 'wrong_words', null, 'english')}
           />
         )}
 
@@ -489,20 +491,6 @@ export const App: React.FC = () => {
             onGuestLimitReached={handleGuestLimitReached}
           />
         )}
-
-        {screen === 'online_pk' && (
-          <OnlinePvpArena
-            key={battleKey}
-            initialRoomCode={urlRoomCode}
-            initialSubject={selectedSubject}
-            onExit={() => {
-              setMatchSummary(null);
-              setUrlRoomCode('');
-              setScreen('home');
-            }}
-            onFinish={handleBattleFinish}
-          />
-        )}
       </Suspense>
 
       <Suspense fallback={null}>
@@ -555,6 +543,31 @@ export const App: React.FC = () => {
             subjectId={selectedSubject}
             onStart={(cfg) => launchLocalPvpBattle(cfg)}
             onClose={() => setShowLocalPvpSetup(false)}
+          />
+        )}
+
+        {showWrongWordsModal && (
+          <WrongWordTomb
+            onBack={() => setShowWrongWordsModal(false)}
+            onStartDemonTrial={() => {
+              setShowWrongWordsModal(false);
+              launchBattle('demon_trial', 'wrong_words', null, 'english');
+            }}
+          />
+        )}
+
+        {showOnlinePkModal && (
+          <OnlinePvpArena
+            key={battleKey}
+            initialRoomCode={urlRoomCode}
+            initialSubject={selectedSubject}
+            onExit={() => {
+              setMatchSummary(null);
+              setUrlRoomCode('');
+              setShowOnlinePkModal(false);
+              setScreen('home');
+            }}
+            onFinish={handleBattleFinish}
           />
         )}
 
@@ -644,7 +657,8 @@ export const App: React.FC = () => {
               } else if (matchSummary.mode === 'online_pvp') {
                 setMatchSummary(null);
                 setBattleKey((k) => k + 1);
-                setScreen('online_pk');
+                setShowOnlinePkModal(true);
+                setScreen('home');
               } else if (matchSummary.campaignInfo) {
                 const ci = matchSummary.campaignInfo;
                 if (ci.needsWrongRetry && ci.subjectId === 'math' && ci.retryMathQuestions?.length) {
@@ -737,6 +751,7 @@ export const App: React.FC = () => {
               setActiveCampaignConfig(null);
               setActiveRetreatConfig(null);
               setActiveSectTask(null);
+              setShowOnlinePkModal(false);
               setScreen(wasSect ? 'sect' : 'home');
             }}
           />

@@ -45,6 +45,8 @@ interface HeroAuraDisplayProps {
    * When set, hero+mount fly in from that exact background doorway, and pet swoops from there with a dramatic big-to-small lens zoom!
    */
   flyInOriginViewport?: { xRatio: number; yRatio: number };
+  /** Optional artifact resonance phantom layer rendered directly behind hero portrait (above domain) */
+  artifactBackdropVfx?: React.ReactNode;
 }
 
 export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
@@ -70,6 +72,7 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
   onPetClick,
   onMountClick,
   flyInOriginViewport,
+  artifactBackdropVfx,
 }) => {
   const equippedDomainId = useGameStore((s) => s.equippedDomainId);
   // BOSS uses its own clean demonic aura and never inherits the player's Realm Domain!
@@ -507,15 +510,24 @@ export const HeroAuraDisplay: React.FC<HeroAuraDisplayProps> = React.memo(({
 
       {/* Independent Mythic Artifact — positioned cleanly spaced at the hero's TOP-LEFT corner (人物左上角，拉开间距) */}
       {showArtifact && artifact && (
-        <div
-          onClick={onArtifactClick}
-          title={onArtifactClick ? `点击触发【${artifact.name}】震荡虚影` : undefined}
-          className={`absolute z-20 -top-2 sm:-top-3 -left-16 sm:-left-20 md:-left-24 ${
-            onArtifactClick ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
-          } anim-weapon-float`}
-        >
-          <div className={artifactPulsing ? 'anim-artifact-pulse' : ''}>
-            <WeaponVisual weapon={artifact} className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
+        <div className="absolute z-20 -top-2 sm:-top-3 -left-16 sm:-left-20 md:-left-24 pointer-events-none">
+          {/* 法宝震荡虚影：精准位于法宝本体正后方（放大一倍，静止锚定，末段微朦胧灵韵） */}
+          {artifactBackdropVfx && (
+            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[440px] h-[440px] sm:w-[560px] sm:h-[560px] md:w-[660px] md:h-[660px] z-0">
+              {artifactBackdropVfx}
+            </div>
+          )}
+
+          <div
+            onClick={onArtifactClick}
+            title={onArtifactClick ? `点击触发【${artifact.name}】震荡虚影` : undefined}
+            className={`relative z-10 ${
+              onArtifactClick ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
+            } anim-weapon-float`}
+          >
+            <div className={artifactPulsing ? 'anim-artifact-pulse' : ''}>
+              <WeaponVisual weapon={artifact} className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24" />
+            </div>
           </div>
         </div>
       )}

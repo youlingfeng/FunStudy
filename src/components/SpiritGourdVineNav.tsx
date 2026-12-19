@@ -86,6 +86,8 @@ const GOURD_NODES: GourdNodeDef[] = [
 interface SpiritGourdVineNavProps {
   activeTab: InlineWardrobeTab | null;
   onSelectTab: (tab: InlineWardrobeTab) => void;
+  /** Compact mobile sizing so the Seven-Color Gourd Vine stands gracefully beside the hero on phones */
+  compact?: boolean;
 }
 
 /**
@@ -96,6 +98,7 @@ interface SpiritGourdVineNavProps {
 export const SpiritGourdVineNav: React.FC<SpiritGourdVineNavProps> = ({
   activeTab,
   onSelectTab,
+  compact = false,
 }) => {
   const [hoveredId, setHoveredId] = useState<InlineWardrobeTab | null>(null);
   const isVineLit = hoveredId !== null || activeTab !== null;
@@ -103,7 +106,11 @@ export const SpiritGourdVineNav: React.FC<SpiritGourdVineNavProps> = ({
 
   return (
     <div
-      className="relative w-[166px] xl:w-[184px] h-[510px] xl:h-[570px] max-h-[72vh] select-none flex items-center justify-center"
+      className={`relative select-none flex items-center justify-center ${
+        compact
+          ? 'w-[104px] sm:w-[128px] h-[330px] sm:h-[400px]'
+          : 'w-[166px] xl:w-[184px] h-[510px] xl:h-[570px] max-h-[72vh]'
+      }`}
       aria-label="七彩葫芦藤万宝仙阁导航"
     >
       {/* Ambient Seven-Color Spirit Aura Behind Vine when Lit */}
@@ -217,9 +224,11 @@ export const SpiritGourdVineNav: React.FC<SpiritGourdVineNavProps> = ({
 
               {/* Gourd Sprite + Inner Calligraphy Seal */}
               <div
-                className={`relative w-[54px] h-[84px] xl:w-[60px] xl:h-[94px] flex items-center justify-center transition-all duration-300 ${
-                  isLit ? 'scale-[1.18] -translate-y-0.5' : 'scale-100'
-                }`}
+                className={`relative flex items-center justify-center transition-all duration-300 ${
+                  compact
+                    ? 'w-[36px] h-[56px] sm:w-[44px] sm:h-[68px]'
+                    : 'w-[54px] h-[84px] xl:w-[60px] xl:h-[94px]'
+                } ${isLit ? 'scale-[1.18] -translate-y-0.5' : 'scale-100'}`}
               >
                 <img
                   src={node.imageUrl}
@@ -236,7 +245,13 @@ export const SpiritGourdVineNav: React.FC<SpiritGourdVineNavProps> = ({
                 {/* Glowing Single Calligraphy Character Inside Lower Gourd Belly */}
                 <span
                   className={`pointer-events-none absolute bottom-[21%] left-1/2 -translate-x-1/2 font-calligraphy leading-none transition-all duration-300 ${
-                    isLit ? 'text-2xl opacity-100 scale-110' : 'text-xl opacity-85'
+                    compact
+                      ? isLit
+                        ? 'text-lg sm:text-xl opacity-100 scale-110'
+                        : 'text-base sm:text-lg opacity-85'
+                      : isLit
+                        ? 'text-2xl opacity-100 scale-110'
+                        : 'text-xl opacity-85'
                   }`}
                   style={{
                     color: '#ffffff',
@@ -252,7 +267,9 @@ export const SpiritGourdVineNav: React.FC<SpiritGourdVineNavProps> = ({
 
             {/* Whisper-Light Permanent Label Pill Beneath Gourd (Illuminates Gold on Hover/Active) */}
             <span
-              className={`-mt-1 px-2 py-0.5 rounded-full text-[10px] font-serif-sc font-bold tracking-wider whitespace-nowrap border backdrop-blur-sm transition-all duration-300 ${
+              className={`-mt-1 rounded-full font-serif-sc font-bold tracking-wider whitespace-nowrap border backdrop-blur-sm transition-all duration-300 ${
+                compact ? 'px-1.5 py-[1px] text-[9px] sm:text-[10px]' : 'px-2 py-0.5 text-[10px]'
+              } ${
                 isLit
                   ? 'bg-[#091728]/92 text-amber-100 scale-105 shadow-lg'
                   : 'bg-[#06111e]/55 text-slate-200/80 border-white/10'

@@ -91,43 +91,43 @@ float segDist(vec2 p, vec2 a, vec2 b) {
   return length(pa - ba * h);
 }
 
-// ===== MODE 0: ARTIFACT SHOCKWAVE + FULL-CARD TRANSLUCENT PHANTOM =====
-// Phase 1 (early): soft blurred misty silhouette expanding outward
-// Phase 2 (mid-late): focuses sharply into a pure, crisp translucent artifact phantom (no outline stroke)
+// ===== MODE 0: ARTIFACT SHOCKWAVE + ARTIFACT-ANCHORED TRANSLUCENT PHANTOM =====
+// Phase 1 (early): soft blurred misty silhouette expanding outward behind the artifact
+// Phase 2 (mid-late): focuses sharply into a crisp, clear translucent artifact phantom (no outline stroke)
 vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
-  // Center of phantom: full-viewport sky backdrop centers slightly toward open sky, card mode stays centered
-  vec2 centerUv = u_fullBackdrop > 0.5 ? vec2(0.46, 0.50) : vec2(0.5, 0.48);
+  // Center directly behind the artifact (or full-viewport sky backdrop if enabled)
+  vec2 centerUv = u_fullBackdrop > 0.5 ? vec2(0.46, 0.50) : vec2(0.5, 0.50);
   vec2 centered = (uv - centerUv) * vec2(aspect, 1.0);
   float dist = length(centered);
 
   // Envelope: quick misty surge in, extended clear manifestation hold, smooth mist fade out
-  float envIn = smoothstep(0.0, 0.16, p);
-  float envOut = 1.0 - smoothstep(0.68, 1.0, p);
+  float envIn = smoothstep(0.0, 0.15, p);
+  float envOut = 1.0 - smoothstep(0.74, 1.0, p);
   float env = envIn * envOut;
 
-  // Clarity curve: 0.0 (blurred misty silhouette) -> 1.0 (crisp detailed translucent phantom)
-  float clarity = smoothstep(0.18, 0.50, p);
+  // Clarity curve: 0.0 (blurred misty silhouette) -> 1.0 (crisp clear translucent phantom)
+  float clarity = smoothstep(0.16, 0.48, p);
 
-  // Shockwave ring sweeping outward from artifact/hero region across the full sky or card
+  // Shockwave ring sweeping outward from the artifact center
   vec2 origin = u_fullBackdrop > 0.5
     ? (vec2(u_targetUv.x - 0.08, 1.0 - u_targetUv.y + 0.12) - vec2(0.5, 0.5)) * vec2(aspect, 1.0)
-    : vec2(-0.18 * aspect, 0.14);
+    : vec2(0.0, 0.0);
   float waveDist = length((uv - vec2(0.5, 0.5)) * vec2(aspect, 1.0) - origin);
-  float waveR = mix(0.06, u_fullBackdrop > 0.5 ? 2.15 : 1.55, pow(p, 0.72));
-  float waveBand = exp(-pow((waveDist - waveR) * (u_fullBackdrop > 0.5 ? 10.5 : 14.0), 2.0)) * (1.0 - smoothstep(0.62, 0.95, p));
-  float waveBand2 = exp(-pow((waveDist - (waveR - 0.18)) * 15.0, 2.0)) * smoothstep(0.10, 0.26, p) * (1.0 - smoothstep(0.58, 0.92, p));
+  float waveR = mix(0.06, u_fullBackdrop > 0.5 ? 2.15 : 1.15, pow(p, 0.72));
+  float waveBand = exp(-pow((waveDist - waveR) * (u_fullBackdrop > 0.5 ? 10.5 : 14.0), 2.0)) * (1.0 - smoothstep(0.60, 0.92, p));
+  float waveBand2 = exp(-pow((waveDist - (waveR - 0.16)) * 15.0, 2.0)) * smoothstep(0.10, 0.26, p) * (1.0 - smoothstep(0.56, 0.90, p));
 
   // Air-refraction distortion stronger during early blurred shockwave, settles cleanly when phantom focuses
   vec2 dir = normalize(centered - origin + vec2(0.0001));
-  vec2 distort = dir * waveBand * mix(0.036, 0.006, clarity);
+  vec2 distort = dir * waveBand * mix(0.034, 0.003, clarity);
 
-  // Full-sky / Full-card expanding phantom scale (backdrop scaled down by 1/3 for balanced sky composition)
-  float startScale = u_fullBackdrop > 0.5 ? 0.35 : 0.50;
-  float targetMaxScale = u_fullBackdrop > 0.5 ? 0.82 : 1.04;
+  // Expanding phantom scale centered right behind the hovering artifact
+  float startScale = u_fullBackdrop > 0.5 ? 0.35 : 0.42;
+  float targetMaxScale = u_fullBackdrop > 0.5 ? 0.82 : 0.98;
   float phantomScale = mix(startScale, targetMaxScale, 1.0 - pow(1.0 - min(p * 1.18, 1.0), 3.0));
   vec2 texUv = (uv - centerUv + distort) * vec2(aspect, 1.0) / max(phantomScale, 0.01);
   // Flip Y because WebGL UV y=0 is bottom while PNG/WebP y=0 is top
-  texUv = vec2(texUv.x, -texUv.y) * 0.78 + 0.5;
+  texUv = vec2(texUv.x, -texUv.y) * 0.82 + 0.5;
 
   vec3 col = vec3(0.0);
   float alpha = 0.0;
@@ -135,8 +135,8 @@ vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
   if (u_hasTex > 0.5 && texUv.x >= 0.01 && texUv.x <= 0.99 && texUv.y >= 0.01 && texUv.y <= 0.99) {
     vec4 sSharp = texture2D(u_tex, texUv);
 
-    // 9-tap soft radial blur used heavily at onset (blurR = 0.042) and shrinking to 0 as clarity -> 1.0
-    float blurR = mix(0.042, 0.0, clarity);
+    // 9-tap soft radial blur: heavy misty haze at onset (0.048), settling into a dreamy soft-focus phantom (0.015) at climax!
+    float blurR = mix(0.048, 0.015, clarity);
     vec4 sFinal = sSharp;
     if (blurR > 0.0015) {
       vec4 acc = sSharp * 2.0;
@@ -150,22 +150,22 @@ vec4 renderArtifactPulse(vec2 uv, float p, float aspect) {
       acc += texture2D(u_tex, clamp(texUv + vec2( dDiag, -dDiag), 0.005, 0.995));
       acc += texture2D(u_tex, clamp(texUv + vec2(-dDiag, -dDiag), 0.005, 0.995));
       vec4 sBlur = acc / 10.0;
-      sFinal = mix(sBlur, sSharp, clarity * clarity);
+      sFinal = mix(sBlur, sSharp, clarity * 0.42);
     }
 
     // fBm spiritual mist dissolve on exit
     float mist = fbm(uv * 5.0 + vec2(0.0, -p * 1.6));
-    float dissolveMask = smoothstep(p * 1.24 - 0.72, p * 1.24 - 0.28, mist);
-    float fadeFactor = mix(1.0, dissolveMask, smoothstep(0.64, 0.98, p));
+    float dissolveMask = smoothstep(p * 1.24 - 0.76, p * 1.24 - 0.30, mist);
+    float fadeFactor = mix(1.0, dissolveMask, smoothstep(0.70, 0.99, p));
 
-    // Early: misty monochromatic aura tint; Later: pure crisp artifact artwork with gentle spiritual glow
+    // Early: misty aura tint; Final manifestation: dreamy soft-focus spiritual phantom
     float lum = dot(sFinal.rgb, vec3(0.299, 0.587, 0.114));
     vec3 mistyColor = mix(u_color1, u_color2, 0.45) * (0.75 + lum * 0.6);
-    vec3 clearColor = mix(sFinal.rgb * 1.18, mix(u_color1, u_color2, 0.35), 0.16);
+    vec3 clearColor = mix(sFinal.rgb * 1.16, mix(u_color1, u_color2, 0.38), 0.22);
     vec3 spiritTint = mix(mistyColor, clearColor, clarity);
 
-    // Pure translucent body without any hard outline stroke
-    float bodyAlpha = sFinal.a * mix(0.24, 0.50, clarity) * env * fadeFactor;
+    // Pure translucent body without any hard outline stroke — dreamy hazy climax
+    float bodyAlpha = sFinal.a * mix(0.18, 0.56, clarity) * env * fadeFactor;
     float shimmer = mix(0.90 + 0.10 * sin(p * 16.0 + dist * 7.0), 1.0, clarity * 0.72);
 
     col += spiritTint * bodyAlpha * shimmer;

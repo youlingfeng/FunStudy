@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow';
 import { io, type Socket } from 'socket.io-client';
 import {
-  ArrowLeft,
   BookOpen,
   Check,
   Copy,
@@ -16,6 +15,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import { getCharacterById } from '../data/characters';
@@ -738,8 +738,20 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     [myPickedIdx, phase, roundNum]
   );
 
-  // Keyboard shortcuts during online battle
+  // Keyboard shortcuts during online battle & Escape to close lobby modal
   useEffect(() => {
+    if (lobbyState === 'menu') {
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          soundEngine.playClick();
+          socketRef.current?.emit('room:leave');
+          socketRef.current?.emit('match:cancel');
+          onExit();
+        }
+      };
+      window.addEventListener('keydown', onEsc);
+      return () => window.removeEventListener('keydown', onEsc);
+    }
     if (lobbyState !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (phase !== 'answering' || myPickedIdx !== null) return;
@@ -751,7 +763,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleAnswer, lobbyState, myPickedIdx, phase]);
+  }, [handleAnswer, lobbyState, myPickedIdx, onExit, phase]);
 
   const copyRoomLink = () => {
     const url = `${window.location.origin}/?room=${roomCode}`;
@@ -761,46 +773,79 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  // ===== PRE-MATCH ONLINE ROOM LOBBY =====
+  // ===== PRE-MATCH ONLINE ROOM LOBBY MODAL =====
   if (lobbyState !== 'playing' || !room?.p1 || !room?.p2) {
     return (
-      <div className="min-h-screen w-full bg-[#060913] text-slate-100 flex flex-col">
-        <header className="px-4 md:px-8 py-4 border-b border-slate-800 bg-slate-950/75 backdrop-blur-md">
-          <div className="max-w-4xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => {
-                  handleCancelWait();
-                  onExit();
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" /> 返回仙殿
-              </button>
-              <div>
-                <h1 className="font-calligraphy text-2xl md:text-3xl text-cyan-200 tracking-wider">
+      <div
+        className="fixed inset-0 z-40 bg-slate-950/78 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4"
+        onClick={() => {
+          if (lobbyState === 'menu') {
+            soundEngine.playClick();
+            handleCancelWait();
+            onExit();
+          }
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="好友房间约战"
+          className="w-full max-w-4xl max-h-[92vh] rounded-2xl border border-cyan-400/35 bg-[#090f1e]/96 text-slate-100 shadow-[0_24px_70px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <header className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-800/85 bg-slate-950/80 shrink-0">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h1 className="font-calligraphy text-2xl sm:text-3xl text-cyan-200 tracking-wider leading-tight">
                   九霄联机演武 · 房间邀请 PK
                 </h1>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-400 leading-relaxed mt-1">
                   服务端权威实时同步出题与先手判定 · 支持好友房间码约战或随机匹配
                 </p>
               </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`hidden sm:inline-flex px-3 py-1 rounded-full text-xs font-bold items-center gap-1.5 border whitespace-nowrap ${
+                    connected
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                  }`}
+                >
+                  <Radio className={`w-3.5 h-3.5 ${connected ? 'animate-pulse' : ''}`} />
+                  {connected ? '仙界联机已连通' : '等待服务器连接'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    handleCancelWait();
+                    onExit();
+                  }}
+                  aria-label="关闭好友房间约战"
+                  className="w-8 h-8 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border ${
-                connected
-                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                  : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
-              }`}
-            >
-              <Radio className={`w-3.5 h-3.5 ${connected ? 'animate-pulse' : ''}`} />
-              {connected ? '仙界联机已连通' : '等待服务器连接'}
-            </span>
-          </div>
-        </header>
+            {/* Mobile Connection Status Badge */}
+            <div className="mt-2 sm:hidden">
+              <span
+                className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold items-center gap-1.5 border ${
+                  connected
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                    : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                }`}
+              >
+                <Radio className={`w-3 h-3 ${connected ? 'animate-pulse' : ''}`} />
+                {connected ? '仙界联机已连通' : '等待服务器连接'}
+              </span>
+            </div>
+          </header>
 
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 py-8 flex flex-col justify-center gap-5">
+          <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-4">
           {errorMsg && (
             <div className="px-4 py-3 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-sm font-medium text-center">
               {errorMsg}
@@ -1230,7 +1275,8 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
             </div>
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
     );
   }
@@ -1252,7 +1298,7 @@ export const OnlinePvpArena: React.FC<OnlinePvpArenaProps> = ({
   const oppHpPct = Math.max(0, Math.min(100, (opp.hp / opp.maxHp) * 100));
 
   return (
-    <div className="min-h-screen w-full flex flex-col bg-[#060913] text-slate-100 select-none overflow-hidden">
+    <div className="fixed inset-0 z-40 w-full h-full flex flex-col bg-[#060913] text-slate-100 select-none overflow-y-auto">
       {/* TOP HUD */}
       <header className="relative z-30 w-full px-3 md:px-6 pt-3 pb-2 bg-gradient-to-b from-slate-950/95 via-slate-950/80 to-transparent">
         <div className="max-w-6xl mx-auto grid grid-cols-[1fr_auto_1fr] items-center gap-3 md:gap-5">

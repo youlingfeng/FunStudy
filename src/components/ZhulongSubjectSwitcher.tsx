@@ -1,7 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { soundEngine } from '../engines/soundEngine';
 import type { SubjectId } from '../types/game';
-import { prefersReducedMotion } from '../utils/renderActivity';
 
 interface ZhulongSubjectSwitcherProps {
   selectedSubject: SubjectId;
@@ -21,47 +20,14 @@ const SUBJECT_ORBS: Array<{ id: SubjectId; label: string }> = [
   { id: 'math', label: '数学' },
 ];
 
-interface BreathBurstState {
-  subject: SubjectId;
-  seq: number;
-}
-
 /**
- * 无边框双学科悬浮灵珠 + 点击触发「神龙吐息 3D 破屏立绘」点亮龙珠
- * - 常驻态：彻底无外框，仅悬浮「英语」「数学」两颗灵珠（未选中为沉寂暗灰霜玉无光态，选中为炽烈火红游龙灵珠）
- * - 点击任意龙珠：瞬间从该龙珠正背后浮现 3D 破屏正面赤金烛龙立绘 + 紫金时空漩涡 + 炽白金红贯珠龙息光柱，
- *   命中龙珠爆出燃焰冲击波并将龙珠点燃为炽烈火红游龙灵珠！
+ * 无边框双学科悬浮灵珠切换（英语 / 数学）
+ * - 极简平滑点亮：未选中为沉寂暗灰霜玉珠，点击后平滑渐变为炽烈火红游龙灵珠（无飞龙、无吐息、无冲击光环）
  */
 export const ZhulongSubjectSwitcher: React.FC<ZhulongSubjectSwitcherProps> = ({
   selectedSubject,
   onSelectSubject,
 }) => {
-  const [breathBurst, setBreathBurst] = useState<BreathBurstState | null>(null);
-  const clearTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (clearTimerRef.current !== null) {
-        window.clearTimeout(clearTimerRef.current);
-      }
-    };
-  }, []);
-
-  const triggerDragonBreath = (subject: SubjectId) => {
-    soundEngine.playSlash(true);
-    onSelectSubject(subject);
-
-    if (prefersReducedMotion()) return;
-    if (clearTimerRef.current !== null) {
-      window.clearTimeout(clearTimerRef.current);
-    }
-    setBreathBurst((prev) => ({ subject, seq: (prev?.seq ?? 0) + 1 }));
-    clearTimerRef.current = window.setTimeout(() => {
-      setBreathBurst(null);
-      clearTimerRef.current = null;
-    }, 2000);
-  };
-
   return (
     <div
       className="relative z-30 flex items-center justify-center py-1 select-none"
@@ -71,102 +37,43 @@ export const ZhulongSubjectSwitcher: React.FC<ZhulongSubjectSwitcherProps> = ({
       <div className="relative flex items-center justify-center gap-12 sm:gap-16 h-[96px] sm:h-[104px]">
         {SUBJECT_ORBS.map((orb) => {
           const active = selectedSubject === orb.id;
-          const isBursting = breathBurst?.subject === orb.id;
 
           return (
             <div key={orb.id} className="relative flex items-center justify-center">
-              {/* === ON-CLICK 3D EMERGING ZHULONG BREATH SPIRIT BEHIND THE CLICKED ORB === */}
-              {isBursting && (
-                <div
-                  key={breathBurst.seq}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 bottom-[-18px] -translate-x-1/2 w-[250px] sm:w-[290px] h-[330px] sm:h-[380px] z-[5] overflow-visible"
-                >
-                  {/* Swirling Purple-Crimson Void Rift behind Dragon Head (matching reference vortex!) */}
-                  <div
-                    className="absolute left-1/2 top-[28%] w-[180px] h-[180px] sm:w-[210px] sm:h-[210px] rounded-full anim-zhulong-void-rift"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(168,85,247,0.45) 0%, rgba(139,92,246,0.34) 36%, rgba(220,38,38,0.22) 60%, transparent 76%)',
-                      boxShadow: 'inset 0 0 38px rgba(192,132,252,0.55)',
-                      filter: 'blur(4px)',
-                    }}
-                  />
-
-                  {/* 3D Perspective Front-Facing Crimson Zhulong Spirit Rising Behind Orb */}
-                  <div className="relative w-full h-full flex items-center justify-center anim-zhulong-3d-emerge">
-                    <img
-                      src="/assets/lobby/zhulong_breath_spirit.png"
-                      alt=""
-                      decoding="async"
-                      className="w-full h-full object-contain select-none"
-                      style={{
-                        filter:
-                          'drop-shadow(0 0 22px rgba(239,68,68,0.72)) drop-shadow(0 0 40px rgba(168,85,247,0.38))',
-                      }}
-                    />
-                  </div>
-
-                  {/* Piercing Incandescent Golden-Crimson Dragon Breath Pillar (Crown -> Mouth -> Directly Into Orb Center!) */}
-                  <div
-                    className="absolute left-1/2 top-[-12%] w-[9px] h-[100%] rounded-full anim-zhulong-beam-strike z-20"
-                    style={{
-                      background:
-                        'linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(255,252,240,0.98) 28%, rgba(255,255,255,1) 56%, rgba(253,186,116,0.96) 82%, rgba(239,68,68,0.85) 100%)',
-                      boxShadow:
-                        '0 0 12px rgba(255,255,255,0.95), 0 0 24px rgba(251,146,60,0.95), 0 0 42px rgba(239,68,68,0.85)',
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* === BORDERLESS FLOATING SPIRIT ORB BUTTON === */}
               <button
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => triggerDragonBreath(orb.id)}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onSelectSubject(orb.id);
+                }}
                 className="group relative w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full flex items-center justify-center cursor-pointer focus:outline-none z-10"
-                title={`点击召唤烛龙点亮【${orb.label === '英语' ? '英语词道' : '小学数学'}】灵珠`}
+                title={`切换至【${orb.label === '英语' ? '英语词道' : '小学数学'}】`}
               >
-                {/* Ignition Shockwave Ring Erupting When Dragon Breath Strikes Orb */}
-                {isBursting && (
-                  <span
-                    key={`ring-${breathBurst.seq}`}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-200/90 anim-orb-ignite-ring"
-                    style={{
-                      boxShadow:
-                        '0 0 24px rgba(251,146,60,0.95), inset 0 0 18px rgba(254,240,138,0.85)',
-                    }}
-                  />
-                )}
-
-                {/* Soft Orb Ambient Glow (Dormant = ZERO outer glow -> Ignited = Blazing Fire-Red!) */}
+                {/* Soft Orb Ambient Glow (Dormant = ZERO outer glow -> Active = Fire-Red) */}
                 <div
                   className={`pointer-events-none absolute -inset-3.5 rounded-full blur-xl transition-all duration-500 ${
                     active
-                      ? 'opacity-92 scale-115'
+                      ? 'opacity-90 scale-112'
                       : 'opacity-0 group-hover:opacity-35 group-hover:scale-100'
                   }`}
                   style={{
                     background: active
-                      ? 'radial-gradient(circle, rgba(249,115,22,0.82) 0%, rgba(220,38,38,0.46) 52%, transparent 74%)'
+                      ? 'radial-gradient(circle, rgba(249,115,22,0.80) 0%, rgba(220,38,38,0.44) 52%, transparent 74%)'
                       : 'radial-gradient(circle, rgba(203,213,225,0.45) 0%, rgba(148,163,184,0.16) 52%, transparent 74%)',
                   }}
                 />
 
-                {/* Dual-Layer Cross-Fading Crystal Orb Sprites (Dimmed Frost-Grey <-> Blazing Fire-Red) */}
+                {/* Smooth Cross-Fading Crystal Orb Sprites (Dimmed Frost-Grey <-> Blazing Fire-Red) */}
                 <div
                   className={`relative w-full h-full flex items-center justify-center transition-transform duration-500 ${
-                    isBursting
-                      ? 'scale-[1.14]'
-                      : active
-                        ? 'scale-[1.08]'
-                        : 'scale-[0.90] group-hover:scale-[0.97] anim-orb-float'
+                    active
+                      ? 'scale-[1.08]'
+                      : 'scale-[0.90] group-hover:scale-[0.97] anim-orb-float'
                   }`}
                 >
-                  {/* Dormant Dimmed Cool Grey-Jade Spirit Orb (黯淡无光沉寂霜玉珠) */}
+                  {/* Dormant Dimmed Cool Grey-Jade Spirit Orb */}
                   <img
                     src="/assets/lobby/orb_ice_blue.png"
                     alt=""
@@ -181,7 +88,7 @@ export const ZhulongSubjectSwitcher: React.FC<ZhulongSubjectSwitcherProps> = ({
                     }}
                   />
 
-                  {/* Ignited Blazing Fire-Red Dragon Orb */}
+                  {/* Active Blazing Fire-Red Dragon Orb */}
                   <img
                     src="/assets/lobby/orb_fire_red.png"
                     alt=""
@@ -191,13 +98,11 @@ export const ZhulongSubjectSwitcher: React.FC<ZhulongSubjectSwitcherProps> = ({
                       active ? 'opacity-100 scale-100' : 'opacity-0 scale-110'
                     }`}
                     style={{
-                      filter: isBursting
-                        ? 'brightness(1.26) drop-shadow(0 0 28px rgba(251,146,60,0.98))'
-                        : 'drop-shadow(0 0 20px rgba(249,115,22,0.88))',
+                      filter: 'drop-shadow(0 0 20px rgba(249,115,22,0.88))',
                     }}
                   />
 
-                  {/* Rising Subtle Fire Embers on Ignited Orb */}
+                  {/* Rising Subtle Fire Embers on Active Orb */}
                   {active && (
                     <div className="pointer-events-none absolute -inset-3 overflow-visible">
                       {ORB_SPARKS.map((s, idx) => (
@@ -220,7 +125,7 @@ export const ZhulongSubjectSwitcher: React.FC<ZhulongSubjectSwitcherProps> = ({
                     </div>
                   )}
 
-                  {/* Minimalist Calligraphy Label Inside Orb Center (英语 / 数学 ONLY) */}
+                  {/* Minimalist Calligraphy Label Inside Orb Center */}
                   <span
                     className={`relative z-10 font-calligraphy tracking-[0.14em] pl-[0.14em] leading-none transition-all duration-400 ${
                       active

@@ -3,19 +3,14 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   BookOpen,
   Building2,
-  Cat,
   Cloud,
   Coins,
-  Gem,
-  Orbit,
   Pencil,
   Shield,
-  Shirt,
   Sparkles,
   Trophy,
   Volume2,
   VolumeX,
-  Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -416,19 +411,6 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
     window.setTimeout(() => setDevToast((prev) => (prev === msg ? null : prev)), 2600);
   };
 
-  const WARDROBE_LEFT_TABS: Array<{
-    id: InlineWardrobeTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    accentClass: string;
-  }> = [
-    { id: 'skins', label: '门派仙裳', icon: Shirt, accentClass: 'text-amber-200' },
-    { id: 'weapons', label: '御风飞行', icon: Wind, accentClass: 'text-cyan-200' },
-    { id: 'artifacts', label: '上古法宝', icon: Gem, accentClass: 'text-amber-200' },
-    { id: 'pets', label: '灵宠仙兽', icon: Cat, accentClass: 'text-emerald-200' },
-    { id: 'domains', label: '仙道领域', icon: Orbit, accentClass: 'text-purple-200' },
-  ];
-
   const handleToggleLeftWardrobeTab = (tabId: InlineWardrobeTab) => {
     soundEngine.playClick();
     if (wardrobeOpen && wardrobeTab === tabId) {
@@ -440,21 +422,11 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
   };
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full relative flex flex-col bg-[#07121e] text-slate-100 select-none">
+    <div className="min-h-screen lg:h-screen overflow-x-hidden lg:overflow-hidden w-full relative flex flex-col bg-[#07121e] text-slate-100 select-none">
       {/* ===== 2.5D CELESTIAL PALACE DUSK-GOLD BACKDROP ===== */}
       <CelestialPalaceBackdrop
         dimForShowcase={Boolean(displayDomain) || wardrobeOpen}
         domainGlow={displayDomain?.cardGlow ?? null}
-      />
-
-      {/* ===== FULL-VIEWPORT DEEP BACKDROP LAYER: Giant Sky-Filling Artifact Resonance Phantom (Behind Hero & All Cards!) ===== */}
-      <HeroCardVfxOverlay
-        event={heroShowcase.vfxEvent}
-        layer="backdrop"
-        fullScreenBackdrop
-        launchOriginUv={PALACE_GATE_ROOF_UV}
-        heroTargetUv={heroTargetUv}
-        className="fixed inset-0 w-full h-full z-[6]"
       />
 
       {/* ===== FULL-VIEWPORT FOREGROUND TRAJECTORY LAYER: Gate-Roof Hero Sword-Wind & Pet Big-to-Small Stardust Ribbon ===== */}
@@ -562,113 +534,159 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </button>
           </div>
 
-        {/* Top-Right: Unified Resources + Lobby Function Strip (Merged 天机抽卡/天机签 + 宗门/仙门宝典/仙榜) */}
-        <div className="relative flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          {/* Spirit Stones Pill */}
-          <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 backdrop-blur-md border border-amber-300/40 text-amber-200 font-bold text-xs shadow-lg">
-            <Coins className="w-3.5 h-3.5 text-amber-300" />
-            <span className="font-mono text-amber-100">{spiritStones}</span>
+        {/* Top-Right: Unified Black Ink-Wash Dry-Brush Frame (Fig 1) + Horizontal Sumi-Ink Brush Tabs (Fig 2) */}
+        <div className="relative flex items-center justify-end gap-1.5 sm:gap-2 max-w-full">
+          {/* Outer Fig 1 Black Ink-Wash Dry-Brush Rectangular Frame Wrapping All Top-Right Tabs */}
+          <div className="relative inline-flex flex-wrap items-center justify-end gap-1 sm:gap-1.5 pl-3 sm:pl-4 pr-7 sm:pr-8 py-2 bg-[#070b12]/62 backdrop-blur-sm">
+            <img
+              src="/assets/lobby/brush_frame_ink.png"
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none drop-shadow-[0_0_8px_rgba(203,222,240,0.42)]"
+            />
+
+            {/* Spirit Stones Ink Brush Tab */}
+            <div
+              className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1 text-slate-100 font-bold text-xs drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-200/90 shrink-0" />
+              <span className="font-mono text-white">{spiritStones}</span>
+              {isLocalDev && (
+                <button
+                  onClick={() => {
+                    soundEngine.playVictory();
+                    addDevTestStones(100000);
+                  }}
+                  className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-200/90 hover:bg-amber-100 text-slate-950 text-[10px] font-black cursor-pointer"
+                  title="本地测试加灵石"
+                >
+                  +10万
+                </button>
+              )}
+            </div>
+
+            {/* Merged Gacha & Tickets Ink Brush Tab (天机抽卡 · 天机签合一) */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenGacha();
+              }}
+              className="relative z-10 inline-flex items-center gap-1.5 px-3 py-1 text-slate-100 hover:text-amber-100 font-serif-sc font-bold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
+              title="前往天机抽卡（当前天机签数）"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-200/90 shrink-0" />
+              <span>天机抽卡</span>
+              <span className="px-1.5 rounded-full bg-slate-950/85 border border-slate-300/45 font-mono text-[10px] font-black text-amber-200">
+                {gachaTickets}
+              </span>
+            </button>
+
+            {/* Sect Hall Ink Brush Tab */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenSect();
+              }}
+              className="relative z-10 inline-flex items-center gap-1 px-3 py-1 text-slate-100 hover:text-amber-100 font-serif-sc font-bold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
+            >
+              <Building2 className="w-3.5 h-3.5 text-slate-200/90 shrink-0" />
+              <span>宗门</span>
+            </button>
+
+            {/* Immortal Codex Ink Brush Tab */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenCodex();
+              }}
+              className="relative z-10 inline-flex items-center gap-1 px-3 py-1 text-slate-100 hover:text-amber-100 font-serif-sc font-bold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
+            >
+              <BookOpen className="w-3.5 h-3.5 text-slate-200/90 shrink-0" />
+              <span>仙门宝典</span>
+            </button>
+
+            {/* Leaderboard Ink Brush Tab */}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onOpenLeaderboard();
+              }}
+              className="relative z-10 inline-flex items-center gap-1 px-3 py-1 text-slate-100 hover:text-amber-100 font-serif-sc font-bold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-200/90 shrink-0" />
+              <span>仙榜</span>
+            </button>
+
+            {authUser?.role === 'admin' && (
+              <button
+                onClick={() => {
+                  soundEngine.playClick();
+                  onOpenAdmin();
+                }}
+                className="relative z-10 inline-flex items-center gap-1 px-3 py-1 text-amber-100 font-serif-sc font-extrabold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+                style={{
+                  backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                  backgroundSize: '100% 100%',
+                  backgroundRepeat: 'no-repeat',
+                }}
+              >
+                <Shield className="w-3.5 h-3.5 text-amber-200/90 shrink-0" /> 管理后台
+              </button>
+            )}
+
             {isLocalDev && (
               <button
                 onClick={() => {
-                  soundEngine.playVictory();
-                  addDevTestStones(100000);
+                  soundEngine.playClick();
+                  setShowDevPanel((v) => !v);
                 }}
-                className="ml-0.5 px-1.5 py-0.2 rounded-full bg-emerald-400/90 hover:bg-emerald-300 text-slate-950 text-[10px] font-black cursor-pointer"
-                title="本地测试加灵石"
+                className={`relative z-10 inline-flex items-center gap-1 px-3 py-1 font-serif-sc font-bold text-xs transition hover:brightness-125 hover:scale-[1.04] cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${
+                  showDevPanel ? 'text-amber-200 brightness-125' : 'text-slate-100'
+                }`}
+                style={{
+                  backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                  backgroundSize: '100% 100%',
+                  backgroundRepeat: 'no-repeat',
+                }}
               >
-                +10万
+                <Wrench className="w-3.5 h-3.5 text-slate-200/90 shrink-0" /> 测试台
               </button>
             )}
           </div>
 
-          {/* Merged Gacha & Tickets Pill (天机抽卡 · 天机签合一) */}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenGacha();
-            }}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-r from-fuchsia-500/28 to-amber-500/22 hover:from-fuchsia-500/38 hover:to-amber-500/32 backdrop-blur-md border border-fuchsia-300/55 text-fuchsia-100 font-bold text-xs shadow-lg transition cursor-pointer"
-            title="前往天机抽卡（当前天机签数）"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            <span>天机抽卡</span>
-            <span className="px-1.5 rounded-full bg-fuchsia-500/90 font-mono text-[10px] font-black text-white">
-              {gachaTickets}
-            </span>
-          </button>
-
-          {/* Sect Hall */}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenSect();
-            }}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-indigo-300/45 text-indigo-100 font-bold text-xs shadow-lg transition cursor-pointer"
-          >
-            <Building2 className="w-3.5 h-3.5 text-indigo-300" />
-            <span>宗门</span>
-          </button>
-
-          {/* Immortal Codex */}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenCodex();
-            }}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-cyan-300/45 text-cyan-100 font-bold text-xs shadow-lg transition cursor-pointer"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-cyan-300" />
-            <span>仙门宝典</span>
-          </button>
-
-          {/* Leaderboard */}
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              onOpenLeaderboard();
-            }}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#071424]/78 hover:bg-[#102740]/90 backdrop-blur-md border border-amber-300/45 text-amber-100 font-bold text-xs shadow-lg transition cursor-pointer"
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
-            <span>仙榜</span>
-          </button>
-
-          {authUser?.role === 'admin' && (
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                onOpenAdmin();
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-500/30 to-orange-600/30 hover:brightness-110 backdrop-blur-md border border-amber-300/60 text-amber-100 text-xs font-extrabold shadow-lg transition cursor-pointer"
-            >
-              <Shield className="w-3.5 h-3.5 text-amber-300" /> 管理后台
-            </button>
-          )}
-
-          {isLocalDev && (
-            <button
-              onClick={() => {
-                soundEngine.playClick();
-                setShowDevPanel((v) => !v);
-              }}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold border backdrop-blur-md transition cursor-pointer ${
-                showDevPanel
-                  ? 'bg-emerald-400 text-slate-950 border-emerald-200'
-                  : 'bg-[#071424]/78 hover:bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" /> 测试台
-            </button>
-          )}
-
           <button
             onClick={toggleMute}
-            className="p-2 rounded-full bg-[#071424]/78 hover:bg-[#0f2238] backdrop-blur-md border border-amber-200/30 text-amber-100 transition cursor-pointer"
+            className="p-2 rounded-full bg-[#070b12]/80 hover:bg-[#131b28] backdrop-blur-md border border-slate-300/35 text-slate-100 hover:text-amber-100 transition cursor-pointer shrink-0 shadow-[0_0_10px_rgba(203,222,240,0.22)]"
             title={muted ? '开启声音' : '静音'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -751,29 +769,9 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
         </div>
       </header>
 
-      {/* Mobile Compact Wardrobe Category Bar (< lg) */}
-      {!wardrobeOpen && (
-        <div className="relative z-20 flex lg:hidden flex-wrap items-center gap-1.5 px-3 pt-1">
-          {WARDROBE_LEFT_TABS.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => handleToggleLeftWardrobeTab(t.id)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#071424]/78 backdrop-blur-md border border-amber-200/30 text-xs font-bold text-slate-100 cursor-pointer"
-              >
-                <Icon className={`w-3.5 h-3.5 ${t.accentClass}`} />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ===== MAIN OPEN 3-ZONE STAGE (Permanent Left 5 Wardrobe Diamonds + Open Hero + Right Tabs & Cards) ===== */}
-      <main className="relative z-20 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-2 flex flex-col lg:flex-row items-stretch gap-4">
-        {/* ZONE 1: Far-Left Ancient Seven-Color Spirit Gourd Vine Navigation (不周山先天灵根 · 七彩葫芦藤) */}
+      {/* ===== MAIN OPEN 3-ZONE STAGE (Permanent Left Seven-Color Gourd Vine + Open Hero + Right Orbs & Dioramas) ===== */}
+      <main className="relative z-20 flex-1 min-h-0 w-full max-w-[1440px] mx-auto px-2.5 sm:px-6 py-2 flex flex-col lg:flex-row items-stretch gap-4">
+        {/* ZONE 1 (Desktop lg+): Far-Left Ancient Seven-Color Spirit Gourd Vine Navigation (不周山先天灵根 · 七彩葫芦藤) */}
         <aside className="hidden lg:flex flex-col items-center justify-center w-[166px] xl:w-[184px] shrink-0">
           <SpiritGourdVineNav
             activeTab={wardrobeOpen ? wardrobeTab : null}
@@ -781,8 +779,8 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
           />
         </aside>
 
-        {/* ZONE 2: Frameless Center-Left Hero Stage (Hero stands freely in 2.5D Celestial Cloud Sea!) */}
-        <section className="relative flex-1 min-h-[380px] lg:min-h-0 flex flex-col items-center justify-center">
+        {/* ZONE 2: Frameless Center-Left Hero Stage (On Mobile < lg, Compact Seven-Color Gourd Vine stands right beside the Hero!) */}
+        <section className="relative flex-1 min-h-[340px] lg:min-h-0 flex flex-col items-center justify-center">
           {/* Unowned Try-On Floating Badge */}
           {wardrobeOpen && wardrobePreview?.isPreviewingUnowned && (
             <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[90%] truncate px-3.5 py-1 rounded-full bg-amber-500/25 border border-amber-300/70 text-amber-100 text-xs font-bold backdrop-blur-md shadow-[0_0_20px_rgba(251,191,36,0.35)]">
@@ -790,52 +788,82 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </div>
           )}
 
-          {/* Hero Stage (Gate-roof fly-in & big-to-small pet swoop; 4 Loadout Quick-Jump Pills directly beneath hero!) */}
-          <div
-            ref={heroStageRef}
-            className={`relative flex flex-col items-center justify-center transition-transform duration-500 ${
-              wardrobeOpen ? 'lg:scale-[1.04]' : ''
-            }`}
-          >
-            {/* Main Hero + Mount + Artifact + Pet + WebGL Domain */}
-            <div className="relative z-10 flex items-center justify-center">
-              <HeroAuraDisplay
-                skin={displaySkin}
-                weapon={displayWeapon}
-                showWeapon={Boolean(displayWeapon)}
-                artifact={displayArtifact}
-                showArtifact={Boolean(displayArtifact)}
-                domain={displayDomain}
-                sizeClass={
-                  wardrobeOpen
-                    ? 'h-[310px] sm:h-[360px] lg:h-[49vh] xl:h-[53vh] max-h-[480px]'
-                    : 'h-[300px] sm:h-[350px] lg:h-[46vh] xl:h-[50vh] max-h-[460px]'
-                }
-                pet={displayPet}
-                showPet={Boolean(displayPet)}
-                artifactPulseKey={heroShowcase.artifactPulseKey}
-                petOrbitKey={heroShowcase.petOrbitKey}
-                mountFlyInKey={heroShowcase.mountFlyInKey}
-                onArtifactClick={() => heroShowcase.triggerArtifact(true)}
-                onPetClick={() => heroShowcase.triggerPet(true)}
-                onMountClick={() => heroShowcase.triggerMount(true)}
-                flyInOriginViewport={PALACE_GATE_ROOF_ORIGIN}
+          {/* Mobile Side-by-Side Row: Compact Seven-Color Gourd Vine (left) + Hero Stage (right); Desktop shows Hero centered */}
+          <div className="relative w-full flex items-center justify-center">
+            <div className="flex lg:hidden items-center justify-center shrink-0 -ml-1 mr-1 z-20">
+              <SpiritGourdVineNav
+                compact
+                activeTab={wardrobeOpen ? wardrobeTab : null}
+                onSelectTab={handleToggleLeftWardrobeTab}
               />
+            </div>
+
+            {/* Hero Stage (Gate-roof fly-in & big-to-small pet swoop; Artifact Phantom centered directly behind Hero!) */}
+            <div
+              ref={heroStageRef}
+              className={`relative flex-1 lg:flex-initial flex flex-col items-center justify-center transition-transform duration-500 ${
+                wardrobeOpen ? 'lg:scale-[1.04]' : ''
+              }`}
+            >
+              {/* Main Hero + Mount + Artifact + Pet + WebGL Domain */}
+              <div className="relative z-10 flex items-center justify-center">
+                <HeroAuraDisplay
+                  skin={displaySkin}
+                  weapon={displayWeapon}
+                  showWeapon={Boolean(displayWeapon)}
+                  artifact={displayArtifact}
+                  showArtifact={Boolean(displayArtifact)}
+                  domain={displayDomain}
+                  sizeClass={
+                    wardrobeOpen
+                      ? 'h-[260px] sm:h-[340px] lg:h-[49vh] xl:h-[53vh] max-h-[480px]'
+                      : 'h-[260px] sm:h-[335px] lg:h-[46vh] xl:h-[50vh] max-h-[460px]'
+                  }
+                  pet={displayPet}
+                  showPet={Boolean(displayPet)}
+                  artifactPulseKey={heroShowcase.artifactPulseKey}
+                  petOrbitKey={heroShowcase.petOrbitKey}
+                  mountFlyInKey={heroShowcase.mountFlyInKey}
+                  onArtifactClick={() => heroShowcase.triggerArtifact(true)}
+                  onPetClick={() => heroShowcase.triggerPet(true)}
+                  onMountClick={() => heroShowcase.triggerMount(true)}
+                  flyInOriginViewport={PALACE_GATE_ROOF_ORIGIN}
+                  artifactBackdropVfx={
+                    <HeroCardVfxOverlay
+                      event={heroShowcase.vfxEvent}
+                      layer="backdrop"
+                      className="w-full h-full"
+                    />
+                  }
+                />
+              </div>
             </div>
           </div>
 
-          {/* Directly Under Hero Feet: 4 Loadout Quick-Jump Pills (Replaced Taiji Disc!) */}
-          <div className="relative z-20 mt-4 sm:mt-5 flex flex-wrap lg:flex-nowrap items-center justify-center gap-1.5 max-w-full whitespace-nowrap">
+          {/* Directly Under Hero Feet: 4 Loadout Quick-Jump Black Ink-Wash Brush Tabs (Fig 1 Ink Frame + Fig 2 Ink Stamps!) */}
+          <div className="relative z-20 mt-4 sm:mt-5 inline-flex flex-wrap lg:flex-nowrap items-center justify-center gap-1.5 pl-3 sm:pl-4 pr-7 sm:pr-8 py-1.5 max-w-full whitespace-nowrap bg-[#070b12]/60 backdrop-blur-sm">
+            <img
+              src="/assets/lobby/brush_frame_ink.png"
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none drop-shadow-[0_0_8px_rgba(203,222,240,0.4)]"
+            />
             <button
               type="button"
               onClick={() => openInlineWardrobe('weapons')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-cyan-100 transition cursor-pointer shadow-lg ${
+              className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-100 transition cursor-pointer drop-shadow-[0_2px_5px_rgba(0,0,0,0.9)] ${
                 wardrobeOpen && wardrobeTab === 'weapons'
-                  ? 'bg-cyan-500/25 border-cyan-300 ring-1 ring-cyan-300/60'
-                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-cyan-300/38 hover:border-cyan-300/80'
+                  ? 'brightness-135 scale-[1.05] text-amber-100'
+                  : 'hover:brightness-125 hover:scale-[1.03]'
               }`}
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
             >
-              <span>☁ 御风</span>
+              <span className="text-slate-300">☁ 御风</span>
               <strong className="text-white max-w-[84px] truncate">
                 {displayWeapon ? displayWeapon.name : '未御剑'}
               </strong>
@@ -843,13 +871,18 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <button
               type="button"
               onClick={() => openInlineWardrobe('artifacts')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-amber-100 transition cursor-pointer shadow-lg ${
+              className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-100 transition cursor-pointer drop-shadow-[0_2px_5px_rgba(0,0,0,0.9)] ${
                 wardrobeOpen && wardrobeTab === 'artifacts'
-                  ? 'bg-amber-500/25 border-amber-300 ring-1 ring-amber-300/60'
-                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-amber-300/38 hover:border-amber-300/80'
+                  ? 'brightness-135 scale-[1.05] text-amber-100'
+                  : 'hover:brightness-125 hover:scale-[1.03]'
               }`}
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
             >
-              <span>✦ 法宝</span>
+              <span className="text-amber-200/90">✦ 法宝</span>
               <strong className="text-white max-w-[84px] truncate">
                 {displayArtifact ? displayArtifact.name : '未悬护'}
               </strong>
@@ -857,13 +890,18 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <button
               type="button"
               onClick={() => openInlineWardrobe('pets')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-emerald-100 transition cursor-pointer shadow-lg ${
+              className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-100 transition cursor-pointer drop-shadow-[0_2px_5px_rgba(0,0,0,0.9)] ${
                 wardrobeOpen && wardrobeTab === 'pets'
-                  ? 'bg-emerald-500/25 border-emerald-300 ring-1 ring-emerald-300/60'
-                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-emerald-300/38 hover:border-emerald-300/80'
+                  ? 'brightness-135 scale-[1.05] text-amber-100'
+                  : 'hover:brightness-125 hover:scale-[1.03]'
               }`}
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
             >
-              <span>🐾 灵宠</span>
+              <span className="text-slate-300">🐾 灵宠</span>
               <strong className="text-white max-w-[72px] truncate">
                 {displayPet ? displayPet.name : '未携带'}
               </strong>
@@ -871,42 +909,51 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             <button
               type="button"
               onClick={() => openInlineWardrobe('domains')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border text-[11px] text-purple-100 transition cursor-pointer shadow-lg ${
+              className={`relative z-10 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-slate-100 transition cursor-pointer drop-shadow-[0_2px_5px_rgba(0,0,0,0.9)] ${
                 wardrobeOpen && wardrobeTab === 'domains'
-                  ? 'bg-purple-500/25 border-purple-300 ring-1 ring-purple-300/60'
-                  : 'bg-[#071424]/78 hover:bg-[#102740]/90 border-purple-300/38 hover:border-purple-300/80'
+                  ? 'brightness-135 scale-[1.05] text-amber-100'
+                  : 'hover:brightness-125 hover:scale-[1.03]'
               }`}
+              style={{
+                backgroundImage: "url('/assets/lobby/brush_stamp_ink.png')",
+                backgroundSize: '100% 100%',
+                backgroundRepeat: 'no-repeat',
+              }}
             >
-              <span>🌌 领域</span>
-              <strong
-                className="max-w-[84px] truncate"
-                style={{ color: displayDomain ? displayDomain.color : '#94a3b8' }}
-              >
+              <span className="text-slate-300">🌌 领域</span>
+              <strong className="text-white max-w-[84px] truncate">
                 {displayDomain ? displayDomain.name : '未开启'}
               </strong>
             </button>
           </div>
 
-          {/* Directly Under Hero Loadout Pills: Compact Single-Row Stats Micro-Bar (Moved from Bottom-Right!) */}
+          {/* Directly Under Hero Loadout Bar: Compact Stats Micro-Bar in Matching Fig 1 Black Ink-Wash Frame! */}
           {!wardrobeOpen && (
-            <div className="relative z-20 mt-2.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3.5 py-1 rounded-full bg-[#071424]/68 backdrop-blur-md border border-amber-200/22 text-[11px] text-slate-200 shadow-lg">
-              <span>
+            <div className="relative z-20 mt-2 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pl-4 pr-9 sm:pr-10 py-1.5 bg-[#070b12]/62 backdrop-blur-sm text-[11px] text-slate-200 shadow-lg">
+              <img
+                src="/assets/lobby/brush_frame_ink.png"
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                className="pointer-events-none absolute inset-0 w-full h-full object-fill select-none opacity-95 drop-shadow-[0_0_7px_rgba(203,222,240,0.38)]"
+              />
+              <span className="relative z-10">
                 战绩{' '}
                 <strong className="font-mono text-amber-200">
                   {curSubjBattleStats.wins}胜/{curSubjBattleStats.matches}场
                 </strong>
-                <span className="text-rose-300 font-mono ml-1.5">
+                <span className="text-rose-200 font-mono ml-1.5">
                   {curSubjBattleStats.bestCombo}连击
                 </span>
               </span>
-              <span className="text-amber-200/25">|</span>
-              <span>
-                同屏 <strong className="font-mono text-fuchsia-200">{curSubjLocalPvp.matches}局</strong>
-                <span className="text-slate-400 font-mono ml-1">
+              <span className="relative z-10 text-red-400/60">|</span>
+              <span className="relative z-10">
+                同屏 <strong className="font-mono text-amber-200">{curSubjLocalPvp.matches}局</strong>
+                <span className="text-slate-300 font-mono ml-1">
                   ({curSubjLocalPvp.p1Wins}:{curSubjLocalPvp.p2Wins})
                 </span>
               </span>
-              <span className="text-amber-200/25">|</span>
+              <span className="relative z-10 text-red-400/60">|</span>
               {isEnglish ? (
                 <button
                   type="button"
@@ -914,7 +961,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                     soundEngine.playClick();
                     onOpenRetreat();
                   }}
-                  className="hover:text-amber-200 transition cursor-pointer"
+                  className="relative z-10 hover:text-amber-200 transition cursor-pointer"
                 >
                   副本{' '}
                   <strong className="font-mono text-emerald-300">
@@ -925,10 +972,10 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
                   </span>
                 </button>
               ) : (
-                <span>
+                <span className="relative z-10">
                   错题{' '}
                   <strong className="font-mono text-emerald-300">已斩 {masteredSubjectWrongCount}</strong>
-                  <span className="text-rose-300 font-mono ml-1.5">
+                  <span className="text-rose-200 font-mono ml-1.5">
                     待斩 {activeSubjectWrongCount}
                   </span>
                 </span>
@@ -955,7 +1002,7 @@ export const HomeLobby: React.FC<HomeLobbyProps> = ({
             </div>
           ) : (
             <div className="flex flex-col gap-1 py-0.5 lg:pr-1">
-              {/* 0. Minimalist Floating Zhulong & Dual Dragon Spirit Orbs Switcher (英语 / 数学) */}
+              {/* 0. Minimalist Floating Dual Dragon Spirit Orbs Switcher (英语 / 数学) */}
               <ZhulongSubjectSwitcher
                 selectedSubject={selectedSubject}
                 onSelectSubject={setSelectedSubject}

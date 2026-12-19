@@ -28,7 +28,6 @@ import { getRetreatBookMeta } from '../data/vocab';
 import { XINMO_PHANTOM_NAME, XINMO_PHANTOM_SKIN } from '../data/xinmoPhantom';
 import { BattleVfxCanvas, type BattleVfxHandle } from './BattleVfxCanvas';
 import { DemonTrialIntro, DEMON_TRIAL_ART } from './DemonTrialIntro';
-import { DomainShaderCanvas } from './DomainShaderCanvas';
 import { HeroAuraDisplay } from './HeroAuraDisplay';
 import { RoundTimerDisplay } from './RoundTimerDisplay';
 import { TribulationStrikeOverlay } from './TribulationStrikeOverlay';
@@ -2624,22 +2623,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <img
           src={arena.imageUrl}
           alt={arena.name}
-          className={`absolute inset-0 w-full h-full object-cover object-center ${
-            mode === 'tribulation' ? 'brightness-[0.52]' : 'brightness-[0.82]'
-          }`}
+          className="absolute inset-0 w-full h-full object-cover object-center brightness-[0.82]"
         />
-        {/* 渡劫高空 · 图二同款 3D 螺旋深蓝劫云漩涡（答错瞬间转为红暗灼亮） */}
-        {mode === 'tribulation' && (
-          <div className="absolute inset-0 z-[2] pointer-events-none">
-            <DomainShaderCanvas
-              kind="thunder"
-              variant="tribulation_sky"
-              strikeIntensity={tribulationStrikeActive ? 1 : 0}
-              className="w-full h-full"
-            />
-          </div>
-        )}
-        <div className="absolute inset-0 z-[3] bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-slate-950/45 pointer-events-none" />
+        <div className="absolute inset-0 z-[3] bg-gradient-to-t from-slate-950/90 via-slate-950/15 to-slate-950/55 pointer-events-none" />
         {/* 渡劫答错 · 图一同款炽白赤金主雷柱 + 红灼雷云壁 + 分叉电弧直劈主角 */}
         {mode === 'tribulation' && tribulationStrikeActive && (
           <div className="absolute inset-0 z-[25] pointer-events-none">

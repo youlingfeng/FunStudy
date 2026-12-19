@@ -726,27 +726,29 @@ void main() {
     }
 
   } else if (ult == 5) {
-    // ===== 5. 铁战 · 《苍龙裂地斩》图五红黑月牙刀光 + 刀光内龙形虚影 =====
-    // Center of massive crescent slash arc right around defender
-    vec2 sc = (p - (defPt - vec2(0.04 * u_dir, 0.0))) * vec2(u_dir, 1.0);
+    // ===== 5. 铁战 · 《苍龙裂地斩》从目标头顶左上方劈落、圆弧外刃朝向右下方 + 刀光内龙形虚影 =====
+    // Place geometric arc center to the UPPER-LEFT of defender so the convex outer crescent blade faces
+    // LOWER-RIGHT (ang ~ -45 deg = (+0.71, -0.71)), cleaving from high overhead diagonally down into the lower-right ground!
+    vec2 arcCenter = defPt + vec2(-0.26 * u_dir, 0.22);
+    vec2 sc = (p - arcCenter) * vec2(u_dir, 1.0);
     float r = length(sc);
     float ang = atan(sc.y, sc.x); // -PI..PI
 
-    // Sweeping crescent slash progress (sweeps swiftly top-to-bottom clockwise across +X side!)
+    // Sweeping crescent arc centered around -45 deg (lower-right!): +32 deg -> -93 deg
     float sweepProg = clamp(prog / 0.54, 0.0, 1.0);
-    float sweepHead = mix(2.25, -2.15, 1.0 - pow(1.0 - sweepProg, 2.1));
-    float sweepTail = sweepHead + mix(1.35, 3.35, smoothstep(0.0, 0.65, prog));
-    float arcFade = smoothstep(0.0, 0.08, prog) * (1.0 - smoothstep(0.56, 0.98, prog));
+    float sweepHead = mix(0.56, -1.62, 1.0 - pow(1.0 - sweepProg, 2.15));
+    float sweepTail = sweepHead + mix(0.82, 1.98, smoothstep(0.0, 0.65, prog));
+    float arcFade = smoothstep(0.0, 0.08, prog) * (1.0 - smoothstep(0.58, 0.98, prog));
 
-    // Distance along swept arc window
-    float inArc = smoothstep(sweepHead - 0.16, sweepHead + 0.14, ang)
-                * smoothstep(sweepTail + 0.35, sweepTail - 0.75, ang);
+    // Distance along swept arc window (strictly within (-PI, PI), zero seam!)
+    float inArc = smoothstep(sweepHead - 0.14, sweepHead + 0.12, ang)
+                * smoothstep(sweepTail + 0.28, sweepTail - 0.58, ang);
     float arcFrac = clamp((ang - sweepHead) / max(sweepTail - sweepHead, 0.01), 0.0, 1.0);
     float taperProfile = sin(clamp(arcFrac, 0.0, 1.0) * PI);
 
-    // Figure 5 Crescent Geometry: crisp outer radius (~0.36) + curved eccentric inner shadow cutout!
-    float outerR = 0.365 + sin(ang * 2.0 + prog * 4.0) * 0.012;
-    float crescentWidth = mix(0.025, 0.155, pow(max(taperProfile, 0.0), 0.72));
+    // Figure 5 Crescent Geometry: sweeping radius (~0.42) with blazing convex outer edge bowing toward LOWER-RIGHT!
+    float outerR = 0.42 + sin(ang * 2.4 + prog * 4.0) * 0.010;
+    float crescentWidth = mix(0.028, 0.165, pow(max(taperProfile, 0.0), 0.72));
     float innerR = outerR - crescentWidth;
 
     float dOuter = r - outerR;
@@ -793,10 +795,10 @@ void main() {
     outCol.rgb += colCrimson * exp(-abs(dOuter) * 16.0) * inArc * arcFade * 0.95;
     outCol.rgb += colWhite * rimGlow * arcFade * 1.65;
 
-    // Ground impact scarlet-gold burst at end of cleave
+    // Ground impact scarlet-gold burst right where the cleave splits the earth at target's feet
     float impP = clamp((prog - 0.36) / 0.64, 0.0, 1.0);
     if (impP > 0.0) {
-      float dr = length(p - defPt);
+      float dr = length(p - (defPt + vec2(0.02 * u_dir, -0.18)));
       float impEnv = smoothstep(0.0, 0.14, impP) * (1.0 - smoothstep(0.32, 1.0, impP));
       outCol.rgb += mix(colCrimson, vec3(1.0, 0.72, 0.26), 0.45) * exp(-dr * 4.6) * impEnv * 1.15;
     }
